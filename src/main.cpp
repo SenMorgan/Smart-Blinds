@@ -26,8 +26,9 @@ AccelStepper stepper(1, PIN_STEP, PIN_DIR);
 WiFiClient espClient;
 PubSubClient mqttClient(espClient);
 
-uint32_t publishTimer = 0, stepperLastTriggered = 0;
-bool saveToEEPROMflag = 0;
+uint32_t lastPublishTime = 0, publishInterval = 0, stepperLastTriggered = 0;
+bool publishNow = true;
+bool saveToEEPROMflag = false;
 
 class FloatParameter : public WiFiManagerParameter
 {
@@ -60,7 +61,7 @@ public:
 };
 
 // EEPROM memory structure
-struct
+struct Params
 {
   uint32_t savedPos = 0;
   char hostname[32] = "";
@@ -86,6 +87,37 @@ char publishTopic[128] = "";
 char availabililtyTopic[128] = "";
 char uptimeTopic[128] = "";
 
+// Copy string with truncation and guaranteed null-termination
+template <size_t N>
+void copy_str(char (&dst)[N], const char *src)
+{
+  strlcpy(dst, src ? src : "", N);
+}
+
+// Make sure all values read from EEPROM are sane (erased flash is 0xFF,
+// strings may be unterminated, numbers may be NaN/zero)
+void sanitize_params()
+{
+  params.hostname[sizeof(params.hostname) - 1] = '\0';
+  params.otaPass[sizeof(params.otaPass) - 1] = '\0';
+  params.mqttServer[sizeof(params.mqttServer) - 1] = '\0';
+  params.mqttPort[sizeof(params.mqttPort) - 1] = '\0';
+  params.mqttTopic[sizeof(params.mqttTopic) - 1] = '\0';
+  params.mqttLogin[sizeof(params.mqttLogin) - 1] = '\0';
+  params.mqttPass[sizeof(params.mqttPass) - 1] = '\0';
+
+  if (params.hostname[0] == '\0')
+    copy_str(params.hostname, DEFAULT_HOSTNAME);
+  if (params.mqttTopic[0] == '\0')
+    copy_str(params.mqttTopic, DEFAULT_TOPIC);
+  if (params.maxPosition <= 0)
+    params.maxPosition = DEFAULT_MAX_POSITION;
+  if (!(params.maxSpeed > 0)) // also catches NaN
+    params.maxSpeed = DEFAULT_STEPPER_MAX_SPEED;
+  if (!(params.acceleration > 0))
+    params.acceleration = DEFAULT_STEPPER_ACCELERATION;
+}
+
 // Returns 1 if successfully reconnected to MQTT server
 bool reconnect()
 {
@@ -93,6 +125,8 @@ bool reconnect()
   if (mqttClient.connect(params.hostname, params.mqttLogin, params.mqttPass,
                          willTopic, MQTT_QOS, MQTT_RETAIN, MQTT_WILL_MESSAGE))
   {
+    // overwrite retained "offline" will message right away
+    mqttClient.publish(availabililtyTopic, MQTT_AVAILABILITY_MESSAGE, true);
     mqttClient.subscribe(subscribeTopic);
     Serial.println("Successfully connected to " +
                    String(params.mqttServer) + ":" + String(params.mqttPort));
@@ -159,13 +193,15 @@ void publish_data()
   static char buff[20];
 
   // publish current position to server in 0~100% range
-  sprintf(buff, "%ld", map(stepper.currentPosition(), 0, params.maxPosition, 0, 100));
+  // (position may go out of range after CORRECT_UP/DOWN commands)
+  long percent = constrain(map(stepper.currentPosition(), 0, params.maxPosition, 0, 100), 0L, 100L);
+  snprintf(buff, sizeof(buff), "%ld", percent);
   mqttClient.publish(publishTopic, buff, true);
 
-  mqttClient.publish(availabililtyTopic, MQTT_AVAILABILITY_MESSAGE);
-  sprintf(buff, "%ld sec", millis() / 1000);
+  mqttClient.publish(availabililtyTopic, MQTT_AVAILABILITY_MESSAGE, true);
+  snprintf(buff, sizeof(buff), "%lu sec", (unsigned long)(millis() / 1000));
   mqttClient.publish(uptimeTopic, buff);
-  Serial.println("Data was sended, time from start: " + String(buff));
+  Serial.println("Data was sent, time from start: " + String(buff));
 }
 
 // Reading buttons states
@@ -228,8 +264,8 @@ void stepper_prog(void)
     if (stepper.distanceToGo() != 0)
     {
       stepper.enableOutputs();
-      // reset timer to allow faster publishing
-      publishTimer = 0;
+      // force immediate publish to allow faster reporting
+      publishNow = true;
       stepperMode++;
     }
     break;
@@ -288,6 +324,9 @@ void setup(void)
   EEPROM.begin(512);
   // read data from EEPROM
   EEPROM.get(0, params);
+  // brand new / fully erased flash reads as 0xFF - start from clean defaults
+  if (params.resetCounter == UINT32_MAX)
+    params = Params();
 
   // increment reset counter and save it to EEPROM
   params.resetCounter++;
@@ -329,8 +368,9 @@ void setup(void)
     }
     ESP.restart();
   }
-  // if reset button wasn't pressed enough quicly - save same value
+  // if reset button wasn't pressed enough quickly - save same value
   params.resetCounterComp = params.resetCounter;
+  sanitize_params();
   EEPROM.put(0, params);
   EEPROM.commit();
 
@@ -339,12 +379,12 @@ void setup(void)
   // print saved data
   Serial.println("Reading from EEPROM...");
   Serial.println("Hostname: " + String(params.hostname));
-  Serial.println("OTA password: " + String(params.otaPass));
+  Serial.println(String("OTA password: ") + (params.otaPass[0] ? "<set>" : "<empty>"));
   Serial.println("MQTT server: " + String(params.mqttServer));
   Serial.println("MQTT port: " + String(params.mqttPort));
   Serial.println("MQTT topic: " + String(params.mqttTopic));
   Serial.println("MQTT login: " + String(params.mqttLogin));
-  Serial.println("MQTT password: " + String(params.mqttPass));
+  Serial.println(String("MQTT password: ") + (params.mqttPass[0] ? "<set>" : "<empty>"));
   Serial.println("Resets count: " + String(params.resetCounter));
   Serial.println("Resets count compare: " + String(params.resetCounterComp));
   Serial.println("Maximum position: " + String(params.maxPosition));
@@ -404,17 +444,20 @@ void setup(void)
   // if new params in config portal was chenged - save them to EEPROM
   if (saveToEEPROMflag)
   {
-    strcpy(params.hostname, custom_hostname.getValue());
-    strcpy(params.otaPass, custom_ota_pass.getValue());
-    strcpy(params.mqttServer, custom_mqtt_server.getValue());
-    strcpy(params.mqttPort, custom_mqtt_port.getValue());
-    strcpy(params.mqttTopic, custom_mqtt_topic.getValue());
-    strcpy(params.mqttLogin, custom_mqtt_login.getValue());
-    strcpy(params.mqttPass, custom_mqtt_pass.getValue());
+    // portal fields may be as long as the buffers, so copy with truncation
+    copy_str(params.hostname, custom_hostname.getValue());
+    copy_str(params.otaPass, custom_ota_pass.getValue());
+    copy_str(params.mqttServer, custom_mqtt_server.getValue());
+    copy_str(params.mqttPort, custom_mqtt_port.getValue());
+    copy_str(params.mqttTopic, custom_mqtt_topic.getValue());
+    copy_str(params.mqttLogin, custom_mqtt_login.getValue());
+    copy_str(params.mqttPass, custom_mqtt_pass.getValue());
 
     params.maxPosition = custom_max_position.getValue();
     params.maxSpeed = custom_max_speed.getValue();
     params.acceleration = custom_acceleration.getValue();
+    // fall back to defaults for empty / invalid values
+    sanitize_params();
 
     EEPROM.put(0, params);
     EEPROM.commit();
@@ -447,6 +490,9 @@ void setup(void)
   // Arduino OTA initializing
   ArduinoOTA.setHostname(params.hostname);
   ArduinoOTA.setPassword(params.otaPass);
+  // stepper isn't served during OTA, so release the coils to avoid overheating
+  ArduinoOTA.onStart([]()
+                     { stepper.disableOutputs(); });
   ArduinoOTA.begin();
   ArduinoOTA.onProgress([](uint16_t progress, uint16_t total)
                         { digitalWrite(STATUS_LED, !digitalRead(STATUS_LED)); });
@@ -477,8 +523,8 @@ void loop(void)
   uint32_t timeNow = millis();
   bool connectedToServer = mqttClient.loop();
 
-  // if it is time to publish data
-  if (timeNow > publishTimer)
+  // if it is time to publish data (subtraction keeps it safe across millis() overflow)
+  if (publishNow || timeNow - lastPublishTime >= publishInterval)
   {
     // if we are connected to MQTT server
     if (connectedToServer)
@@ -487,15 +533,18 @@ void loop(void)
       publish_data();              // publish data
       digitalWrite(STATUS_LED, 1); // switch off buildin LED
 
-      publishTimer = // save next publish time depending on actual stepper state
-          timeNow + ((stepper.distanceToGo() != 0) ? PUBLISH_STEP_SHORT : PUBLISH_STEP_LONG);
+      publishNow = false;
+      lastPublishTime = timeNow;
+      // next publish period depends on actual stepper state
+      publishInterval = (stepper.distanceToGo() != 0) ? PUBLISH_STEP_SHORT : PUBLISH_STEP_LONG;
     }
     // we can try to reconnect only if stepper isn't moving
     else if (!stepper.distanceToGo() && timeNow - stepperLastTriggered > RECONNECT_DELAY)
     {
-      reconnect();
-      // increasing timer period during reconnecting
-      publishTimer = timeNow + PUBLISH_STEP_LONG;
+      // publish immediately after successful reconnect, otherwise retry later
+      publishNow = reconnect();
+      lastPublishTime = timeNow;
+      publishInterval = PUBLISH_STEP_LONG;
     }
   }
   buttons_read();

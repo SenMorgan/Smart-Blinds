@@ -31,7 +31,7 @@ The project was created on 07.08.2019 in Arduino IDE and rebuild in PlatformIO 0
 - Upload latest release to your ESPx module.
 - When your ESP starts up, it sets it up in Station mode and tries to connect to a previously saved Access Point.
 - If this is unsuccessful (or no previous network saved) it moves the ESP into Access Point mode and spins up a DNS and WebServer. Reading buttons and stepper control are not enabled at that point.
-- Using any WiFi-enabled device with a browser (computer, phone, tablet) connect to the newly created Access Point with default name **Smart-Blinds** and no password.
+- Using any WiFi-enabled device with a browser (computer, phone, tablet) connect to the newly created Access Point with default name **Smart_Blinds** and no password.
 - Because of the Captive Portal and the DNS server you will either get a 'Join to network' type of popup or get any domain you try to access redirected to the configuration portal. If not, type *192.168.4.1* in your browser.
 - Choose one of the access points scanned and enter the password.
 - Set up your MQTT, OTA and stepper motor setting.
@@ -70,34 +70,38 @@ If you want to change some settings after a successful connection, then you have
 
 ## Home Assistant YAML configuration
 ```yaml
-cover:
-  - platform: mqtt
-    name: "Bedroom"
-    device_class: shade
-    command_topic: "/blinds/set"
-    position_topic: "/blinds/position"
-    availability:
-      - topic: "/blinds/availability"
-    set_position_topic: "/blinds/set_position"
-    payload_open: "OPEN"
-    payload_close: "CLOSE"
-    payload_stop: "STOP"
-    position_open: 100
-    position_closed: 0
-    optimistic: false
-    position_template: "{{ value }}"
+mqtt:
+  cover:
+    - name: "Bedroom"
+      unique_id: smart_blinds_bedroom
+      device_class: shade
+      command_topic: "/blinds/set"
+      position_topic: "/blinds/position"
+      availability:
+        - topic: "/blinds/availability"
+      set_position_topic: "/blinds/set_position"
+      payload_open: "OPEN"
+      payload_close: "CLOSE"
+      payload_stop: "STOP"
+      position_open: 100
+      position_closed: 0
+      optimistic: false
 ```
+
+> The old `cover: - platform: mqtt` syntax was removed in Home Assistant 2022.12.
 
 <br>
 
 ## Notes
 
-If you want to rebuild this project in VS Code with PlatformIO, you need to manually download [WiFiManager library v2.0.4-beta](https://github.com/tzapu/WiFiManager) and put it in `lib/WiFiManager/`.
+All libraries are downloaded automatically by PlatformIO (see `lib_deps` in `platformio.ini`).
+
+`platformio.ini` is configured for OTA upload (`upload_protocol = espota`). For the very first flash over USB, comment out the OTA lines or run `pio run -t upload --upload-port COMx` with `upload_protocol = esptool`. Replace `--auth=********` with the OTA password you set in the configuration portal.
 
 <br>
 
 ## Dependencies
-WiFiManager library v2.0.4-beta https://github.com/tzapu/WiFiManager
+WiFiManager library v2.0.17+ https://github.com/tzapu/WiFiManager
 
 Stepper Motor library v1.61 https://github.com/waspinator/AccelStepper
 
