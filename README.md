@@ -50,45 +50,33 @@ If you want to change some settings after a successful connection, then you have
 <br>
 
 ## MQTT:
- - MQTT and all other settings can be found in `lib/defs/def.h`
- - State report is provided every `PUBLISH_STEP_LONG` (default **30**) seconds in idle and `PUBLISH_STEP_SHORT` (default **0.5**) seconds when moving.
- - Default command topic to set blinds position (using **0~100%** values) is:
-  `"/blinds/set_position"`
- - You can control blinds with *Open*, *Close* and *Stop* commands by using defult topic `"/blinds/set"` and payloads:
- ```c++
-    MQTT_CMD_OPEN               "OPEN"
-    MQTT_CMD_CLOSE              "CLOSE"
-    MQTT_CMD_STOP               "STOP"
- ```
- - Default state report topic returns the value of actual blinds position from **0%** to **100%**
- ```c++
-    MQTT_PUBLISH_TOPIC          "/blinds/position"
- ```
+ - MQTT and all other settings can be found in `lib/defs/def.h`. The base topic (default `/blinds/`) can be changed in the configuration portal.
+ - Position, availability, uptime and Wi-Fi signal are reported every `PUBLISH_STEP_LONG` (default **30**) seconds. While moving, position is also published on every 1% change (at most every `PUBLISH_POSITION_MIN_INTERVAL`, default **0.25** s).
 
+| Topic | Direction | Payload | Retained |
+|---|---|---|---|
+| `/blinds/set` | to device | `OPEN`, `CLOSE`, `STOP`, `CORRECT_UP`, `CORRECT_DOWN` | no |
+| `/blinds/set_position` | to device | `0`..`100` | no |
+| `/blinds/correct_step/set` | to device | correction step in motor steps (`100`..`10000`) | no |
+| `/blinds/position` | from device | `0`..`100` (100 = open) | yes |
+| `/blinds/state` | from device | `opening`, `closing`, `open`, `closed`, `stopped` | yes |
+| `/blinds/correct_step` | from device | current correction step | yes |
+| `/blinds/availability` | from device | `online` / `offline` (LWT) | yes |
+| `/blinds/uptime` | from device | seconds since boot | no |
+| `/blinds/rssi` | from device | Wi-Fi signal in dBm | no |
+
+`CORRECT_UP` / `CORRECT_DOWN` shift the zero point by the correction step (default `CORRECTION_OFFSET` = 1000 motor steps). The step is saved to EEPROM a few seconds after the last change.
 
 <br>
 
-## Home Assistant YAML configuration
-```yaml
-mqtt:
-  cover:
-    - name: "Bedroom"
-      unique_id: smart_blinds_bedroom
-      device_class: shade
-      command_topic: "/blinds/set"
-      position_topic: "/blinds/position"
-      availability:
-        - topic: "/blinds/availability"
-      set_position_topic: "/blinds/set_position"
-      payload_open: "OPEN"
-      payload_close: "CLOSE"
-      payload_stop: "STOP"
-      position_open: 100
-      position_closed: 0
-      optimistic: false
-```
+## Home Assistant
 
-> The old `cover: - platform: mqtt` syntax was removed in Home Assistant 2022.12.
+The device announces itself via MQTT device-based discovery (`homeassistant/device/smart_blinds/config`), no YAML is needed.
+It creates the device *Bedroom Blinds* with the cover (`cover.bedroom`, `unique_id: bedroom_cover`), *Correct Zero Up/Down* buttons,
+a *Correct Zero Step* slider and *Uptime* / *Wi-Fi Signal* diagnostic sensors. Discovery is republished after every reconnect
+and whenever Home Assistant publishes `online` to `homeassistant/status`.
+
+If you still have a manual YAML cover with `unique_id: bedroom_cover`, remove it.
 
 <br>
 
@@ -96,7 +84,7 @@ mqtt:
 
 All libraries are downloaded automatically by PlatformIO (see `lib_deps` in `platformio.ini`).
 
-`platformio.ini` is configured for OTA upload (`upload_protocol = espota`). For the very first flash over USB, comment out the OTA lines or run `pio run -t upload --upload-port COMx` with `upload_protocol = esptool`. Replace `--auth=********` with the OTA password you set in the configuration portal.
+Use the `d1_mini` environment for the first flash over USB (`pio run -e d1_mini -t upload`) and `d1_mini-OTA` for updates over the air. Put the OTA password (set in the configuration portal) into `platformio_override.ini` under `[env:d1_mini-OTA]` as `--auth=<password>` in `upload_flags`; this file is ignored by git.
 
 <br>
 
