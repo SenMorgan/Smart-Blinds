@@ -1,108 +1,70 @@
-/**************************************************************
- *  def.h
+/**
+ * @file def.h
+ * @author SenMorgan https://github.com/SenMorgan
+ * @date 2021-09-01
  *
- *  Created on: 01 September 2021
- *  Author: SenMorgan https://github.com/SenMorgan
- *  
- ***************************************************************/
+ * @copyright Copyright (c) 2021 Sen Morgan
+ *
+ * Identity, settings and pins. Macros only: the discovery macros and C files can use them.
+ */
+#pragma once
 
-#ifndef DEF_H
-#define DEF_H
+// Identity. A second unit overrides these three in platformio_override.ini
+#ifndef HAKIT_SLUG
+#define HAKIT_SLUG          "smart-blinds"
+#endif
+#ifndef HAKIT_DEVICE_ID
+#define HAKIT_DEVICE_ID     "smart_blinds"
+#endif
+#ifndef BLINDS_DEVICE_NAME
+#define BLINDS_DEVICE_NAME  "Smart Blinds"
+#endif
+#define HAKIT_DEVICE_CLASS  'M'
+#define HAKIT_FW_VERSION    "2.0.0"
+#define HAKIT_REPO_URL      "https://github.com/SenMorgan/Smart-Blinds"
 
-#define FIRMWARE_VERSION            "1.2.0"
+// Personal settings come from platformio_override.ini. The empty defaults make a missing one
+// reach the message of HAKIT_REQUIRE_STRING instead of "not declared"
+#ifndef WIFI_SSID
+#define WIFI_SSID ""
+#endif
+#ifndef WIFI_PASSWORD
+#define WIFI_PASSWORD ""
+#endif
+#ifndef WIFI_SSID_2
+#define WIFI_SSID_2 ""
+#endif
+#ifndef WIFI_PASSWORD_2
+#define WIFI_PASSWORD_2 ""
+#endif
+#ifndef MQTT_HOST
+#define MQTT_HOST ""
+#endif
+#ifndef MQTT_PORT
+#define MQTT_PORT 0
+#endif
+#ifndef MQTT_PASSWORD
+#define MQTT_PASSWORD ""
+#endif
+#ifndef OTA_PASSWORD
+#define OTA_PASSWORD ""
+#endif
 
-#define DEFAULT_HOSTNAME            "Smart_Blinds"
-// password of the configuration access point (8 to 63 characters, otherwise it won't work)
-#define CONFIG_AP_PASSWORD          "12345678"
-// how many times should reset button be pressed to call setting erase
-#define RESET_BUTTON_CYCLES         3
-// maximum delay between pressing reset button to call setting erase
-#define RESET_BUTTON_DELAY          500
+// Decision: the network that 1.x stored in the SDK's flash area is the last WiFi candidate,
+// so a wrong build-time network leaves the device reachable for OTA. Set to 0 once the device has
+// settled on its final network
+#ifndef BLINDS_WIFI_STORED_FALLBACK
+#define BLINDS_WIFI_STORED_FALLBACK 1
+#endif
 
-// MQTT definitions
-#define DEFAULT_TOPIC               "blinds/"
-// default topic before v1.2.0, replaced with the new one at boot
-#define OLD_DEFAULT_TOPIC           "/blinds/"
-#define DEFAULT_MQTT_PORT           "1883"
-#define MQTT_WILL_TOPIC             "availability"
-#define MQTT_QOS                    1
-#define MQTT_RETAIN                 1
-#define MQTT_WILL_MESSAGE           "offline"
-#define MQTT_PUBLISH_TOPIC          "position"
-#define MQTT_AVAILABILITY_TOPIC     "availability"
-#define MQTT_AVAILABILITY_MESSAGE   "online"
-#define MQTT_UPTIME_TOPIC           "uptime"
-#define MQTT_RSSI_TOPIC             "rssi"
-#define MQTT_STATE_TOPIC            "state"
-#define MQTT_CORRECT_STEP_TOPIC     "correct_step"
-#define MQTT_CORRECT_STEP_SET_TOPIC "correct_step/set"
-#define MQTT_CMD_TOPIC              "set"
-#define MQTT_CMD_OPEN               "OPEN"
-#define MQTT_CMD_CLOSE              "CLOSE"
-#define MQTT_CMD_STOP               "STOP"
-#define MQTT_SET_POSITION_TOPIC     "set_position"
-#define MQTT_CMD_CORRECT_UP         "CORRECT_UP"
-#define MQTT_CMD_CORRECT_DOWN       "CORRECT_DOWN"
+#define TCP_TIMEOUT_MS      2000
+#define SAFE_MODE_MS        600000        // then a restart tries the normal firmware again
 
-// cover states published to MQTT_STATE_TOPIC (Home Assistant defaults)
-#define COVER_STATE_OPENING         "opening"
-#define COVER_STATE_CLOSING         "closing"
-#define COVER_STATE_OPEN            "open"
-#define COVER_STATE_CLOSED          "closed"
-#define COVER_STATE_STOPPED         "stopped"
-
-// timer period in ms to check buttons states
-#define READ_BUTTONS_STEP               50
-// period in ms after toggling buttons in which changing direction is detected
-// needs if you have a button with only 2-positions
-#define CHANGE_DIRRECTION_DELAY         1000
-// delay in ms to hold motor after the end of moving to prevent drifting
-#define AFTER_STOP_DELAY                2000
-// maximum steps value (calculated manually)
-#define DEFAULT_MAX_POSITION            104000
-// default value of motor steps to be moved when using correction
-// (adjustable at runtime from Home Assistant, saved to EEPROM)
-#define CORRECTION_OFFSET               1000
-// allowed range and granularity of the correction step (motor steps)
-#define CORRECTION_STEP_MIN             100
-#define CORRECTION_STEP_MAX             10000
-#define CORRECTION_STEP_STEP            100
-// delay in ms after the last change of correction step before saving it to EEPROM
-#define CORRECTION_STEP_SAVE_DELAY      5000
-// maximum permitted speed for stepper motor
-#define DEFAULT_STEPPER_MAX_SPEED       2000.0
-// acceleration/deceleration rate for stepper motor
-#define DEFAULT_STEPPER_ACCELERATION    1800.0
-// sanity limits for stored values (positions must also not overflow map() * 100)
-#define POSITION_LIMIT                  10000000L
-#define STEPPER_SPEED_LIMIT             100000.0f
-#define STEPPER_ACCELERATION_LIMIT      100000.0f
-// reconnecting to MQTT takes some time, so we need this value to delay
-// reconnecting when making operations
-#define RECONNECT_DELAY                 30000
-// network calls block loop() (buttons are not read), so keep their timeouts short
-#define NETWORK_TIMEOUT_MS              2000
-#define MQTT_REPLY_TIMEOUT_S            3
-// delay in ms between periodic reports (position, availability, uptime, rssi)
-#define PUBLISH_STEP_LONG               300000
-// Wi-Fi signal is also reported when it has changed by this value (dBm), checked with this period (ms)
-#define RSSI_MIN_CHANGE                 5
-#define RSSI_CHECK_INTERVAL             15000
-// maximum random delay in ms of discovery after Home Assistant start, to not load the broker
-// with all devices at once
-#define DISCOVERY_MAX_DELAY             5000
-// Home Assistant needs some time after discovery to subscribe to the state topics (ms)
-#define STATES_AFTER_DISCOVERY_DELAY    10000
-// while moving, position is published on every 1% change, but not more often than this (ms)
-#define PUBLISH_POSITION_MIN_INTERVAL   250
-
-// stepper motor driver pins
-#define PIN_STEP        D1
-#define PIN_DIR         D2
-#define PIN_ENABLE      D3
-// other IOs
-#define STATUS_LED      D4
-#define BUTTON_1        D6
-#define BUTTON_2        D7
-
-#endif /* DEF_H */
+// Stepper driver
+#define PIN_STEP            5             // D1
+#define PIN_DIR             4             // D2, HIGH = opening
+#define PIN_ENABLE          0             // D3, active LOW; pulled up on the board, so off in a reset
+// Other pins
+#define PIN_LED             2             // D4, active LOW
+#define PIN_BUTTON_UP       12            // D6, HIGH = pressed
+#define PIN_BUTTON_DOWN     13            // D7, HIGH = pressed

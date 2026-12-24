@@ -1,8 +1,33 @@
-[env:d1_mini-OTA]
-; Replaces upload_flags from platformio.ini completely, so list all flags here
-upload_flags =
-    --port=8266
-; TCP port on the PC the device connects back to, if a firewall allows only one
-    --host_port=41000
-; OTA password set in the configuration portal
-    --auth=***
+; Copy to platformio_override.ini (git-ignored) and replace every ***.
+; This file as it is must build: CI copies it unchanged.
+;
+; Values must not contain spaces, quotes, backslashes, "$", "%", ";" or "#": they pass through
+; PlatformIO's interpolation, a command line and a C string. Letters, digits, "-", "_" and "."
+; are safe.
+;
+; The broker login of the device is its slug, "smart-blinds". Only the password is personal.
+
+[override]
+; One value for both the firmware (OTA_PASSWORD) and the upload (--auth).
+ota_password = ***
+; Where "pio run -e d1_mini-OTA -t upload" finds the device: its host name or address.
+ota_host = smart-blinds.local
+
+; MQTT_HOST: an IP address is better than a name. A name lookup blocks the wall buttons for up to
+; 2 s longer while the broker is away.
+build_flags =
+    '-DWIFI_SSID="***"'
+    '-DWIFI_PASSWORD="***"'
+    '-DMQTT_HOST="***"'
+    -DMQTT_PORT=1883
+    '-DMQTT_PASSWORD="***"'
+; Optional: a second WiFi network, used when the first one is away.
+;    '-DWIFI_SSID_2="***"'
+;    '-DWIFI_PASSWORD_2="***"'
+; Optional: a second unit.
+;    '-DHAKIT_SLUG="smart-blinds-2"'
+;    '-DHAKIT_DEVICE_ID="smart_blinds_2"'
+;    '-DBLINDS_DEVICE_NAME="Smart Blinds 2"'
+; Optional: entity ids of a unit that was in Home Assistant before 2.0.0. Permanent once used.
+;    '-DLEGACY_OID_COVER="my_cover"'
+;    '-DLEGACY_OID_PREFIX="my_blinds"'
