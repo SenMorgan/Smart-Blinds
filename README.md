@@ -9,7 +9,7 @@ Needs Home Assistant 2026.12.2 or newer and an MQTT broker. No YAML: the device 
 
 ## Hardware
 
-Wemos D1 mini (ESP8266, 4 MB) and a stepper driver with STEP, DIR and ENABLE.
+Wemos D1 mini (ESP8266, 4 MB) and a stepper driver with STEP, DIR and ENABLE (A4988 in the drawing).
 
 ![](Smart-Blinds-Breadboard-Scheme.png)
 
@@ -90,7 +90,7 @@ reported position.
 | `binary_sensor.…_reference_needed` | `smart-blinds/state` | `ON`, `OFF` |
 | `sensor.…_stop_reason` | `smart-blinds/state` | `none`, `target`, `command`, `button`, `loop_stall`, `restart` |
 | `sensor.…_storage_status` | `smart-blinds/state` | `ok`, `migrated`, `defaults`, `error` |
-| `sensor.…_restart_reason`, `…_uptime`, `…_rssi` | `smart-blinds/state` | `rssi` is disabled by default |
+| `sensor.…_restart_reason`, `…_uptime`, `…_rssi` | `smart-blinds/state` | `rssi` is disabled by default; it is in every state message but never causes one |
 
 `smart-blinds/state` is one JSON document, not retained, sent on a change and every 5 minutes. The
 other topics are retained. `smart-blinds/availability` is `online` or `offline`.

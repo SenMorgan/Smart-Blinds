@@ -354,6 +354,24 @@ static void state_document() {
     TEST_ASSERT_EQUAL(count + 1, s.broker.count(kDocument));
 }
 
+static void rssi_never_causes_a_publish() {
+    Sim s;
+    s.boot();
+    s.run(20000);
+    const size_t count = s.broker.count(kDocument);
+    for (int i = 0; i < 27; ++i) {
+        rssiNow() = i % 2 ? -90 : -40;
+        s.run(10000);
+    }
+    const size_t swung = s.broker.count(kDocument);
+    rssiNow() = -77;
+    s.run(30000);
+    rssiNow() = -61;
+    TEST_ASSERT_EQUAL(count, swung);
+    TEST_ASSERT_EQUAL(count + 1, s.broker.count(kDocument));
+    TEST_ASSERT_TRUE(s.last(kDocument).find("\"rssi\":-77,") != std::string::npos);
+}
+
 static void timers_across_rollover() {
     Sim s(true, 0, 0xFFFFFFFF - 20000);
     s.boot();
@@ -386,6 +404,7 @@ int main() {
     RUN_TEST(a_switch_held_at_boot_moves_nothing);
     RUN_TEST(reference_procedure);
     RUN_TEST(state_document);
+    RUN_TEST(rssi_never_causes_a_publish);
     RUN_TEST(timers_across_rollover);
     return UNITY_END();
 }

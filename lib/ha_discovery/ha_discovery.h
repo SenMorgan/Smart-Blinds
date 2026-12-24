@@ -13,7 +13,7 @@
 
 HAKIT_CHECK_IDS();
 HAKIT_DISCOVERY(kDiscoveryPayload,
-    HA_BEGIN(BLINDS_DEVICE_NAME, "SenMorgan (DIY)", "Smart Blinds", "D1 mini")
+    HA_BEGIN(BLINDS_DEVICE_NAME, "SenMorgan (DIY)", "D1 mini + A4988 + 28BYJ-48", "rev1")
     HA_COVER(HA_NAME_NULL HA_DEV_CLA("shade"))
     HA_BINARY_SENSOR(reference_needed, HA_NAME("Reference needed") HA_DEV_CLA("problem") HA_DIAGNOSTIC)
     HA_SENSOR(stop_reason, HA_NAME("Last stop reason")

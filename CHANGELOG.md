@@ -34,7 +34,8 @@ Assistant contract is a new major version.
   derives them from the position.
 - The `unique_id` of the cover changes to `smart_blinds_cover`. Remove the old device before the first
   start of 2.0.0. `LEGACY_OID_COVER` and `LEGACY_OID_PREFIX` keep the entity ids.
-- *Uptime* is the time of the last start and gets a new entity id. *RSSI* is disabled by default.
+- *Uptime* is the time of the last start and gets a new entity id. *RSSI* is disabled by default and
+  never causes a message.
 - No access point, no web page and no reset by pressing Reset three times: WiFi, broker and
   passwords are build settings.
 - Speed, acceleration, travel and correction step are taken over from 1.x at the first start. The position is

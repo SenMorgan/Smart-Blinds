@@ -311,6 +311,7 @@ private:
 };
 
 template <class Link, class Sock>
-const float BlindsApp<Link, Sock>::kMinChange[5] = {5.0f, hakit::StateFilter<5>::kHeartbeatOnly, 1.0f, 1.0f, 1.0f};
+const float BlindsApp<Link, Sock>::kMinChange[5] = {
+    hakit::StateFilter<5>::kHeartbeatOnly, hakit::StateFilter<5>::kHeartbeatOnly, 1.0f, 1.0f, 1.0f};  // rssi, uptime first
 
 }  // namespace blinds

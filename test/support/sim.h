@@ -67,6 +67,11 @@ typedef hakit::PubSubClientPort<FakePubSubClient, TestSocket> SimPort;
 typedef hakit::MqttLink<SimPort> SimLink;
 typedef blinds::BlindsApp<SimLink, TestSocket> SimApp;
 
+inline int& rssiNow() {
+    static int value = -61;
+    return value;
+}
+
 struct Sim {
     static FakeClock*& theClock() {
         static FakeClock* clock = nullptr;
@@ -100,7 +105,7 @@ struct Sim {
 
         explicit Device(Sim& s)
             : sim(s), positions(s.rtc, s.rtcSteps, s.positionFlash), mqtt(s.broker, s.clock, socket),
-              app(link, socket, blinds::AppPorts{planner, driver, positions, s.settingsFlash, [] { return -61; },
+              app(link, socket, blinds::AppPorts{planner, driver, positions, s.settingsFlash, [] { return rssiNow(); },
                                                  [] { return theClock()->now() / 1000; }}) {
             discovery = hakit::makeDiscoverySource(HA_TOPIC_DISCOVERY, kDiscoveryPayload, sizeof kDiscoveryPayload - 1, "0123456789ab");
             config.connect.clientId = "smart-blinds";
