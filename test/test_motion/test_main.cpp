@@ -315,20 +315,44 @@ static void dead_man_ends_the_move() {
     TEST_ASSERT_EQUAL(r.driver.steps, r.motion.position());
 }
 
-static void buttons_known() {
+static void a_press_starts_and_any_press_while_moving_stops() {
+    for (int second : {1, -1}) {
+        for (uint32_t after : {100, 500, 1500, 5000}) {
+            Rig r(52000, Trust::Known);
+            r.motion.press(1, r.now);
+            ASSERT_STATE(Opening, r);
+            r.run(after);
+            r.motion.press(second, r.now);
+            r.run(50);
+            r.motion.press(second, r.now);             // while it slows down: still a stop
+            r.runToIdle();
+            ASSERT_REASON(Button, r);
+            TEST_ASSERT_EQUAL(1, r.driver.arms);
+            TEST_ASSERT_EQUAL(52000 + r.driver.steps, r.motion.position());
+        }
+    }
+}
+
+static void a_press_stops_a_move_from_home_assistant() {
     Rig r(0, Trust::Known);
-    r.motion.press(1, r.now);
-    ASSERT_STATE(Opening, r);
-    r.run(1500);
-    r.motion.press(1, r.now);
-    r.runToIdle();
-    ASSERT_REASON(Button, r);
-    TEST_ASSERT_TRUE(r.driver.steps < 5000);
-    r.motion.press(1, r.now);
-    r.run(800);
+    r.motion.open();
+    r.run(200);
     r.motion.press(-1, r.now);
     r.runToIdle();
-    TEST_ASSERT_EQUAL(0, r.motion.position());
+    ASSERT_REASON(Button, r);
+    TEST_ASSERT_EQUAL(1, r.driver.arms);
+}
+
+static void a_press_after_the_stop_starts_a_new_move() {
+    Rig r(0, Trust::Known);
+    r.motion.press(1, r.now);
+    r.run(3000);
+    r.motion.press(-1, r.now);
+    while (r.motion.phase() == Phase::Moving) r.run(1);
+    TEST_ASSERT_TRUE(r.motion.phase() == Phase::Holding);
+    r.motion.press(-1, r.now);
+    ASSERT_STATE(Closing, r);
+    r.runToIdle();
     TEST_ASSERT_EQUAL(0, r.driver.steps);
 }
 
@@ -417,7 +441,9 @@ int main() {
     RUN_TEST(command_while_holding);
     RUN_TEST(write_ahead_failure_refuses);
     RUN_TEST(dead_man_ends_the_move);
-    RUN_TEST(buttons_known);
+    RUN_TEST(a_press_starts_and_any_press_while_moving_stops);
+    RUN_TEST(a_press_stops_a_move_from_home_assistant);
+    RUN_TEST(a_press_after_the_stop_starts_a_new_move);
     RUN_TEST(buttons_unknown_jog);
     RUN_TEST(apply_settings);
     RUN_TEST(other_settings_above_the_travel);

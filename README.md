@@ -59,11 +59,11 @@ reported position.
 
 - **No movement starts by itself**: not after a power cut, a restart, a reconnect or a failed update.
   Retained commands are deleted at every connect, and for 3 s after it only `STOP` is obeyed.
-- Wall buttons: the first press starts, the next one stops, a second press within a second turns
-  round. They work without WiFi and without the broker. A press while the device waits for a
+- Wall buttons: a press starts a movement; while the blind moves, a press of either button always stops
+  it. To turn round, press once to stop and once more to go. They work without WiFi and without the broker. A press while the device waits for a
   broker that does not answer is carried out up to 2 s later; an older one is dropped.
-- A power cut at rest keeps the position. A reset or crash during a movement keeps it too, because every
-  step is counted in memory that survives a reset; the movement is not continued.
+- A power cut at rest keeps the position. A reset or crash while the motor is on (a movement and
+  the 2 s after it) makes it unknown: the motor may have slipped. A movement is never continued.
 - If the program hangs during a movement, the motor slows down and stops after a quarter of a second.
 - The motor is held for 2 s after a movement, then switched off.
 - Updates wait until the blind stands still and the motor is off.
@@ -109,12 +109,12 @@ Anything else is refused, and the present state is sent again. Never send comman
 
 1. *Correct zero up* moves the blind up by about 1 %, *down* moves it down.
 2. Open and close five times: smooth, and the closed position has not crept.
-3. `STOP` from Home Assistant and from a wall button; turning round with a second press.
+3. `STOP` from Home Assistant and from either wall button; a further press starts again.
 4. `250` and `abc` on the position topic, `open` on the command topic: nothing moves.
 5. A retained `OPEN`, then a broker restart: nothing moves, the retained message is gone.
 6. Power cut during a movement: `unknown`, `OPEN` does nothing, the reference procedure repairs it.
 7. Power cut at rest: position and numbers unchanged.
-8. Reset button during a movement: the motor lets go, the position stays right.
+8. Reset button during a movement: the motor lets go, the cover is `unknown`, the reference repairs it.
 9. Broker off for 10 minutes, then WiFi off for 5: the wall buttons work, clean recovery.
 10. Many messages to `smart-blinds/x/set` during a movement: the sound stays even. The serial log shows the
     longest pause of the program while moving.

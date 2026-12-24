@@ -202,7 +202,6 @@ static void stop_is_obeyed_right_after_a_connect() {
     s.boot();
     s.run(100);
     s.press(&Sim::up, 100);
-    s.press(&Sim::up, 100);
     TEST_ASSERT_TRUE(s.phase() == Phase::Moving);
     s.runUntil(Phase::Idle);
     s.broker.up = true;

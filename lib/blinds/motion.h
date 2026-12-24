@@ -42,7 +42,6 @@ struct PositionPort {                                      // PositionStore
 };
 
 constexpr uint32_t kHoldMs = 2000;                         // the motor is held after a stop against drifting
-constexpr uint32_t kReverseWindowMs = 1000;                // a second press this soon changes the direction
 constexpr int32_t kMaxPendingJog = 100000;
 
 class Motion {
@@ -102,23 +101,14 @@ public:
         return false;
     }
 
-    // direction +1 up, -1 down.
+    // A wall button, direction +1 up, -1 down. While the blind moves either button only stops it, also
+    // when it slows down already: that is what a person expects when the blind runs into something.
     void press(int direction, uint32_t now) {
         now_ = now;
         if (!enabled_) return;
-        if (trust_ == Trust::Unknown) {
-            if (phase_ == Phase::Moving) stop(StopReason::Button);
-            else jog(direction);
-            return;
-        }
-        const bool again = pressed_ && now - pressedAt_ <= kReverseWindowMs;
-        if (phase_ == Phase::Moving && !again) {
-            stop(StopReason::Button);
-            return;
-        }
-        pressed_ = true;
-        pressedAt_ = now;
-        goTo(direction > 0 ? settings_.maxPosition : 0);
+        if (phase_ == Phase::Moving) stop(StopReason::Button);
+        else if (trust_ == Trust::Unknown) jog(direction);
+        else goTo(direction > 0 ? settings_.maxPosition : 0);
     }
 
     bool applySettings(const Settings& settings) {
@@ -139,7 +129,6 @@ public:
         if (phase_ == Phase::Holding && now - holdSince_ >= kHoldMs) {
             driver_.enable(false);
             phase_ = Phase::Idle;
-            pressed_ = false;
             changed_ = true;
             save();
         }
@@ -270,7 +259,6 @@ private:
     int32_t pendingJog_ = 0;
     uint32_t now_ = 0;
     uint32_t holdSince_ = 0;
-    uint32_t pressedAt_ = 0;
     int8_t direction_ = 1;
     Phase phase_ = Phase::Idle;
     Trust trust_ = Trust::Unknown;
@@ -278,7 +266,6 @@ private:
     StopReason endReason_ = StopReason::None;
     bool hasTarget_ = false;
     bool jogging_ = false;
-    bool pressed_ = false;
     bool enabled_ = true;
     bool storageFailed_ = false;
     bool changed_ = false;

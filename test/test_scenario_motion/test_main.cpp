@@ -179,15 +179,62 @@ static void wall_buttons_known() {
     TEST_ASSERT_TRUE(s.phase() == Phase::Moving);
     EXPECT_TEXT("opening", s.last(kState));
     s.run(3000);
-    s.press(&Sim::up);                                 // a later press stops
+    s.press(&Sim::down);                               // either button stops
     TEST_ASSERT_TRUE(s.runUntil(Phase::Idle, 4000));
     TEST_ASSERT_TRUE(s.motion().stopReason() == blinds::StopReason::Button);
-    s.press(&Sim::up);
-    s.press(&Sim::down);                               // at once: the other direction
+    TEST_ASSERT_EQUAL(1, s.driver().arms);
+    s.press(&Sim::down);                               // a new press, a new move
     s.run(1500);
     EXPECT_TEXT("closing", s.last(kState));
     s.runUntil(Phase::Idle);
     TEST_ASSERT_EQUAL(0, s.motor());
+}
+
+// What a person does when the blind runs into something: 30 presses in 24 s.
+static void hammering_a_button_never_lets_the_blind_run_on() {
+    Sim s(true, 104000);
+    s.boot();
+    s.online();
+    uint32_t running = 0, longest = 0;
+    for (int press = 0; press < 30; ++press) {
+        const bool moving = s.phase() == Phase::Moving;
+        const int arms = s.driver().arms;
+        for (int ms = 0; ms < 800; ++ms) {
+            s.down = ms < 200;
+            s.run(1);
+            running = s.driver().pulsing() ? running + 1 : 0;
+            if (running > longest) longest = running;
+        }
+        if (moving) TEST_ASSERT_EQUAL_MESSAGE(arms, s.driver().arms, "a press while moving started a move");
+    }
+    TEST_ASSERT_TRUE(longest < 1800);                  // one pause between presses and the ramp down
+}
+
+// One push whose contact bounces at both ends is one press.
+static void a_bouncing_contact_is_one_press() {
+    for (uint32_t offset = 0; offset < 50; offset += 7) {
+        Sim s;
+        s.boot();
+        s.online();
+        s.run(offset);
+        for (int push = 1; push <= 2; ++push) {        // the first starts, the second stops
+            for (bool level : {true, false, true, false, true}) {
+                s.up = level;
+                s.run(level ? 13 : 9);
+            }
+            s.run(200);
+            for (bool level : {false, true, false, true, false}) {
+                s.up = level;
+                s.run(level ? 60 : 9);                 // slow bounce, longer than a sample
+            }
+            s.run(400);
+            TEST_ASSERT_EQUAL(1, s.driver().arms);
+            if (push == 1) TEST_ASSERT_TRUE(s.motion().stopReason() == blinds::StopReason::None);
+        }
+        TEST_ASSERT_TRUE(s.runUntil(Phase::Idle, 5000));
+        TEST_ASSERT_TRUE(s.motion().stopReason() == blinds::StopReason::Button);
+        TEST_ASSERT_EQUAL(1, s.driver().arms);
+    }
 }
 
 static void wall_buttons_unknown_move_one_step() {
@@ -275,6 +322,8 @@ int main() {
     RUN_TEST(numbers_are_stored_and_survive_a_power_cut);
     RUN_TEST(a_number_is_refused_while_moving);
     RUN_TEST(wall_buttons_known);
+    RUN_TEST(hammering_a_button_never_lets_the_blind_run_on);
+    RUN_TEST(a_bouncing_contact_is_one_press);
     RUN_TEST(wall_buttons_unknown_move_one_step);
     RUN_TEST(a_switch_held_at_boot_moves_nothing);
     RUN_TEST(reference_procedure);

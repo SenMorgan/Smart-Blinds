@@ -152,6 +152,39 @@ static void still_held_after_a_short_block_counts_once() {
     r.expect(0, 1);
 }
 
+static void a_release_needs_two_samples() {
+    Rig r;
+    r.run(200);
+    r.set(0, true);
+    r.run(200);
+    for (uint32_t gap = 5; gap < 50; gap += 5) {       // a contact that lets go for a moment
+        r.set(0, false);
+        r.run(gap);
+        r.set(0, true);
+        r.run(200);
+    }
+    r.expect(1, 0);
+}
+
+static void a_remembered_press_that_bounces_counts_once() {
+    Rig r;
+    r.run(200);
+    r.now += 500;
+    r.set(0, true);
+    r.now += 100;
+    r.set(0, false);
+    r.now += 10;
+    r.set(0, true);                                    // still held when loop() is back
+    r.now += 100;
+    r.run(300);
+    r.expect(1, 0);
+    r.set(0, false);
+    r.run(200);
+    r.set(0, true);
+    r.run(150);
+    r.expect(2, 0);
+}
+
 static void both_at_once_is_none() {
     Rig r;
     r.run(200);
@@ -184,6 +217,8 @@ int main() {
     RUN_TEST(an_old_press_is_dropped);
     RUN_TEST(held_since_long_ago_is_dropped);
     RUN_TEST(still_held_after_a_short_block_counts_once);
+    RUN_TEST(a_release_needs_two_samples);
+    RUN_TEST(a_remembered_press_that_bounces_counts_once);
     RUN_TEST(both_at_once_is_none);
     RUN_TEST(across_rollover);
     return UNITY_END();

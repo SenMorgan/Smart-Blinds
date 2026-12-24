@@ -2,7 +2,8 @@
 
 // The two wall buttons, HIGH = pressed, read every 50 ms. The wires run along the wall without a
 // pull-up in the firmware, so a press needs two samples in a row: a spike must not move the blind.
-// A button that is already HIGH at boot counts only after it was released.
+// A button that is already HIGH at boot counts only after it was released. A release needs two
+// samples as well: while the blind moves every press is a stop, so a bounce must not look like a new one.
 //
 // While loop() is blocked by a network call nobody samples. EdgeLatch, fed by a GPIO interrupt,
 // remembers a whole press from that time; poll() accepts it if it is at most 2.2 s old. Moving a
@@ -78,14 +79,20 @@ private:
     struct Side {
         bool armed = false;                            // seen released since the last press
         bool wasHigh = false;
+        uint8_t lows = 0;                              // LOW samples in a row, up to 2
 
         bool update(uint32_t now, const ButtonInput& in, bool blocked, bool sample) {
             bool press = false;
-            if (blocked && armed && in.pressed && now - in.pressedAt <= kMaxPressAgeMs) press = true;
+            if (blocked && armed && in.pressed && now - in.pressedAt <= kMaxPressAgeMs) {
+                press = true;
+                armed = false;
+                lows = 0;
+            }
             if (sample) {
-                if (!in.level) {
+                lows = in.level ? 0 : lows < 2 ? lows + 1 : 2;
+                if (lows == 2) {
                     armed = true;
-                } else if (wasHigh && armed) {
+                } else if (in.level && wasHigh && armed) {
                     armed = false;
                     // Pressed long ago and still held: dropped, it needs a new press
                     if (!in.high || now - in.riseAt <= kMaxPressAgeMs) press = true;
