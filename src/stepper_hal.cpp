@@ -55,9 +55,7 @@ void StepperHal::arm(uint32_t firstPauseTicks) { timer1_write(firstPauseTicks); 
 
 static blinds::ButtonInput take(blinds::EdgeLatch& latch, uint8_t pin) {
     blinds::IrqGuard guard;
-    const blinds::ButtonInput input = {digitalRead(pin) == HIGH, latch.high, latch.riseAt, latch.pressed, latch.pressedAt};
-    latch.pressed = false;
-    return input;
+    return latch.take(digitalRead(pin) == HIGH);
 }
 blinds::ButtonInput StepperHal::upButton() { return take(upLatch, PIN_BUTTON_UP); }
 blinds::ButtonInput StepperHal::downButton() { return take(downLatch, PIN_BUTTON_DOWN); }

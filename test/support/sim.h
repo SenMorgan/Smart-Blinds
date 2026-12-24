@@ -172,16 +172,14 @@ struct Sim {
         device->driver.advance(clock.now() - movedAt);
         movedAt = clock.now();
     }
-    blinds::ButtonInput take(blinds::EdgeLatch& latch, bool level) {
-        const blinds::ButtonInput in = {level, latch.high, latch.riseAt, latch.pressed, latch.pressedAt};
-        latch.pressed = false;
-        return in;
-    }
-    void step() {
+    void edges() {
         if (device->latchUp.high != up) device->latchUp.edge(up, clock.now());
         if (device->latchDown.high != down) device->latchDown.edge(down, clock.now());
+    }
+    void step() {
+        edges();
         mqtt().linkDown = !wifi || device->socket.isDead();      // the real client asks connected()
-        const blinds::ButtonInput u = take(device->latchUp, up), d = take(device->latchDown, down);
+        const blinds::ButtonInput u = device->latchUp.take(up), d = device->latchDown.take(down);
         app().loop(clock.now(), wifi, u, d);
         catchUp();
     }

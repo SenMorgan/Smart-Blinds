@@ -12,7 +12,7 @@ Assistant contract is a new major version.
 - Host tests of the whole device, Home Assistant contract tests, CI.
 
 ### Changed
-- While the blind moves, a press of either wall button always stops it, also with the other one
+- While the blind moves, a press of either wall button always stops it, also a short tap or with the other one
   held. In 1.x a second press within a second kept it going or turned it round.
 - Built on `ha-device-kit` 1.0.0 and PubSubClient3 3.3.2. AccelStepper and WiFiManager are gone.
 - A timer interrupt makes the steps, so the network cannot disturb the motor.

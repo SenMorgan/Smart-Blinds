@@ -255,6 +255,34 @@ static void a_held_button_does_not_disable_the_other() {
     }
 }
 
+static void a_short_tap_stops() {
+    for (bool Sim::*tapped : {&Sim::up, &Sim::down}) for (bool stuck : {false, true})
+        for (uint32_t blocked : {0, 1}) for (uint32_t phase = 0; phase < 50; phase += 3) {
+            Sim s(true, 52000);
+            s.*(tapped == &Sim::up ? &Sim::down : &Sim::up) = stuck;
+            s.boot();
+            s.online();
+            s.command(kSet, "OPEN");
+            s.run(1500 + phase);
+            TEST_ASSERT_TRUE(s.phase() == Phase::Moving);
+            s.*tapped = true;
+            if (blocked) {
+                s.edges();
+                s.stall(30);
+                s.*tapped = false;
+                s.edges();
+                s.stall(60);
+            } else {
+                s.run(30);
+                s.*tapped = false;
+            }
+            TEST_ASSERT_TRUE(s.runUntil(Phase::Idle, 5000));
+            TEST_ASSERT_TRUE(s.motion().stopReason() == blinds::StopReason::Button);
+            s.run(5000);
+            TEST_ASSERT_EQUAL(1, s.driver().arms);
+        }
+}
+
 static void a_button_stuck_from_boot_does_not_disable_the_other() {
     for (bool Sim::*stuck : {&Sim::up, &Sim::down}) {
         bool Sim::*other = stuck == &Sim::up ? &Sim::down : &Sim::up;
@@ -398,6 +426,7 @@ int main() {
     RUN_TEST(hammering_a_button_never_lets_the_blind_run_on);
     RUN_TEST(a_bouncing_contact_is_one_press);
     RUN_TEST(a_held_button_does_not_disable_the_other);
+    RUN_TEST(a_short_tap_stops);
     RUN_TEST(a_button_stuck_from_boot_does_not_disable_the_other);
     RUN_TEST(both_buttons_stop_a_correction_while_unknown);
     RUN_TEST(wall_buttons_unknown_move_one_step);
