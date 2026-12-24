@@ -36,6 +36,12 @@ struct EdgeLatch {
             }
         }
     }
+
+    // A press, finished or not, that a waiting network call should make room for.
+    bool waiting(uint32_t now) const {
+        const uint32_t age = now - riseAt;
+        return pressed || (high && age >= kMinPressMs && age <= kMaxPressAgeMs);
+    }
 };
 
 struct ButtonInput {
