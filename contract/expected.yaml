@@ -1,0 +1,88 @@
+# What Home Assistant must make of discovery.json (schema: docs/INTERFACES.md of ha-device-kit).
+# discovery.json is written by the native golden test (HAKIT_UPDATE_GOLDEN=1).
+kit_contract: 1
+device_class: M
+slug: smart-blinds
+device_id: smart_blinds
+expire_after: 900
+device: {name: Smart Blinds, manufacturer: SenMorgan (DIY), model: Smart Blinds}
+migrated_object_ids: {}
+removed: []
+entities:
+  sensor.smart_blinds_rssi: {key: rssi, device_class: signal_strength, unit: dBm, state_class: measurement, category: diagnostic, enabled: false}
+  sensor.smart_blinds_restart_reason: {key: restart_reason, device_class: enum, unit: null, state_class: null, category: diagnostic, enabled: true, friendly_name: Smart Blinds Restart reason}
+  sensor.smart_blinds_uptime: {key: uptime, device_class: uptime, unit: null, state_class: null, category: diagnostic, enabled: true, friendly_name: Smart Blinds Uptime}
+  sensor.smart_blinds_stop_reason: {key: stop_reason, device_class: enum, unit: null, state_class: null, category: diagnostic, enabled: true, friendly_name: Smart Blinds Last stop reason}
+  sensor.smart_blinds_storage_status: {key: storage_status, device_class: enum, unit: null, state_class: null, category: diagnostic, enabled: true, friendly_name: Smart Blinds Storage status}
+  binary_sensor.smart_blinds_reference_needed: {key: reference_needed, device_class: problem, category: diagnostic, enabled: true, friendly_name: Smart Blinds Reference needed}
+state_samples:
+  # The first sample is the string that state_document in test_scenario_motion asserts: keep them in step
+  - payload: '{"rssi":-61,"restart_reason":"power_on","uptime":1,"reference_needed":"OFF","stop_reason":"none","storage_status":"ok"}'
+    expect:
+      sensor.smart_blinds_restart_reason: power_on
+      sensor.smart_blinds_stop_reason: none
+      sensor.smart_blinds_storage_status: ok
+      binary_sensor.smart_blinds_reference_needed: "off"
+  - payload: '{"rssi":-70,"restart_reason":"watchdog","uptime":20,"reference_needed":"ON","stop_reason":"restart","storage_status":"defaults"}'
+    expect:
+      sensor.smart_blinds_restart_reason: watchdog
+      sensor.smart_blinds_stop_reason: restart
+      sensor.smart_blinds_storage_status: defaults
+      binary_sensor.smart_blinds_reference_needed: "on"
+controls:
+  number.smart_blinds_correct_step:
+    key: correct_step
+    category: config
+    friendly_name: Smart Blinds Correct zero step
+    states: [{payload: "1500", expect: "1500"}]
+    commands: [{service: number.set_value, data: {value: 1500}, expect_payload: "1500"}]
+  number.smart_blinds_max_position:
+    key: max_position
+    category: config
+    friendly_name: Smart Blinds Travel length
+    states: [{payload: "98000", expect: "98000"}]
+    commands: [{service: number.set_value, data: {value: 98000}, expect_payload: "98000"}]
+  number.smart_blinds_max_speed:
+    key: max_speed
+    category: config
+    friendly_name: Smart Blinds Maximum speed
+    states: [{payload: "1500", expect: "1500"}]
+    commands: [{service: number.set_value, data: {value: 1500}, expect_payload: "1500"}]
+  number.smart_blinds_acceleration:
+    key: acceleration
+    category: config
+    friendly_name: Smart Blinds Acceleration
+    states: [{payload: "2500", expect: "2500"}]
+    commands: [{service: number.set_value, data: {value: 2500}, expect_payload: "2500"}]
+  button.smart_blinds_correct_up:
+    key: correct_up
+    category: config
+    friendly_name: Smart Blinds Correct zero up
+    commands: [{service: button.press, data: {}, expect_payload: PRESS}]
+  button.smart_blinds_correct_down:
+    key: correct_down
+    category: config
+    friendly_name: Smart Blinds Correct zero down
+    commands: [{service: button.press, data: {}, expect_payload: PRESS}]
+  button.smart_blinds_set_closed:
+    key: set_closed
+    category: config
+    friendly_name: Smart Blinds Set closed position
+    commands: [{service: button.press, data: {}, expect_payload: PRESS}]
+  cover.smart_blinds_cover:
+    key: cover
+    device_class: shade
+    friendly_name: Smart Blinds
+    states:
+      - {topic: smart-blinds/cover/state, payload: opening, expect: opening}
+      - {topic: smart-blinds/cover/position, payload: "50", expect: opening}
+      - {topic: smart-blinds/cover/state, payload: stopped, expect: open}
+      - {topic: smart-blinds/cover/state, payload: closing, expect: closing}
+      - {topic: smart-blinds/cover/position, payload: "0", expect: closing}
+      - {topic: smart-blinds/cover/state, payload: stopped, expect: closed}
+    commands:
+      - {service: cover.open_cover, data: {}, expect_payload: OPEN}
+      - {service: cover.close_cover, data: {}, expect_payload: CLOSE}
+      - {service: cover.stop_cover, data: {}, expect_payload: STOP}
+      - {service: cover.set_cover_position, data: {position: 40}, expect_payload: "40", expect_topic: smart-blinds/cover/position/set}
+events: {}
