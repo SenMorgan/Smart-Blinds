@@ -286,6 +286,25 @@ static void the_socket_knows_when_the_motor_turns() {
     TEST_ASSERT_FALSE(s.device->socket.moving);
 }
 
+static void a_connection_that_breaks_during_a_move_is_closed_at_rest() {
+    Sim s;
+    s.boot();
+    s.online();
+    s.command(kSet, "OPEN");
+    s.run(2000);
+    s.mqtt().failPublishes = 1;
+    s.run(2000);
+    TEST_ASSERT_TRUE(s.device->socket.isDead());
+    TEST_ASSERT_EQUAL(0, s.device->socket.stops);
+    TEST_ASSERT_TRUE(s.runUntil(Phase::Idle));
+    TEST_ASSERT_EQUAL(104000, s.motor());
+    s.run(30000);
+    TEST_ASSERT_TRUE(s.device->socket.stops >= 1);
+    EXPECT_TEXT("100", s.kept(kPosition));
+    EXPECT_TEXT("stopped", s.kept(kState));
+    TEST_ASSERT_EQUAL(1, s.driver().arms);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(retained_commands_are_deleted_and_do_not_move);
@@ -306,5 +325,6 @@ int main() {
     RUN_TEST(an_update_goes_offline_and_starts_nothing);
     RUN_TEST(a_refused_update_during_a_move_changes_nothing);
     RUN_TEST(the_socket_knows_when_the_motor_turns);
+    RUN_TEST(a_connection_that_breaks_during_a_move_is_closed_at_rest);
     return UNITY_END();
 }

@@ -12,6 +12,9 @@
 //  - a pressed wall button ends the wait for the broker's answer to a connect (setCancel).
 // connect() itself (name lookup and TCP) cannot be shortened: it is called only at rest.
 //
+// Base's functions call each other through the vtable and so reach this class. Nothing here may call
+// a function of Base that calls back into the same function: see take().
+//
 // Base: WiFiClient, or a fake with the same virtual functions.
 
 #include <stddef.h>
@@ -55,9 +58,8 @@ public:
         if (cancelled_) return 1;                      // read() fails, the client gives the connect up
         if (credit_ > 0) return static_cast<int>(credit_);
         while (!headComplete() && Base::available() > 0) {
-            const int byte = Base::read();
-            if (byte < 0) break;
-            head_[headLength_++] = static_cast<uint8_t>(byte);
+            if (!take(head_[headLength_])) break;
+            ++headLength_;
         }
         if (!headComplete()) return 0;
         const uint32_t rest = remainingLength();
@@ -71,12 +73,11 @@ public:
     int read() override {
         if (dead_ || cancelled_) return -1;
         if (credit_ == 0 && available() == 0) return -1;
-        int byte;
+        uint8_t byte;
         if (headRead_ < headLength_) {
             byte = head_[headRead_++];
-        } else {
-            if (Base::available() == 0) return -1;     // only a packet that was let through incomplete
-            byte = Base::read();
+        } else if (!take(byte)) {
+            return -1;                                 // only a packet that was let through incomplete
         }
         if (--credit_ == 0) headLength_ = headRead_ = 0;
         return byte;
@@ -120,6 +121,10 @@ public:
     }
 
 private:
+    // One byte from the network. Never Base::read(): WiFiClient's asks the virtual available() first,
+    // which is the one above, and that would call back here without end.
+    bool take(uint8_t& byte) { return Base::available() > 0 && Base::read(&byte, 1) == 1; }
+
     // Fixed header: the packet type, then 1 to 4 length bytes; the last one has no top bit.
     bool headComplete() const { return headLength_ >= 2 && ((head_[headLength_ - 1] & 0x80) == 0 || headLength_ == sizeof head_); }
     uint32_t remainingLength() const {

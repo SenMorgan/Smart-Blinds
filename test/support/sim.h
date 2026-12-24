@@ -16,6 +16,7 @@
 #include <hakit/testing/fake_storage.h>
 
 #include "app.h"
+#include "guarded_socket.h"
 #include "ha_discovery.h"
 #include "legacy_image.h"
 #include "sim_driver.h"
@@ -37,9 +38,29 @@ static const char* const kState = "smart-blinds/cover/state";
 static const char* const kDocument = "smart-blinds/state";
 static const char* const kAvailability = "smart-blinds/availability";
 
-struct TestSocket : FakeSocket {
+// The kit's socket with the virtual functions of WiFiClient, under the real GuardedSocket. The client
+// fake does not read through it; test_guarded_socket covers that.
+struct SocketBase : FakeSocket {
+    virtual ~SocketBase() = default;
+    virtual int connect(const char*, uint16_t) { return 1; }
+    virtual uint8_t connected() { return 1; }
+    virtual int available() { return 0; }
+    virtual int read() { return available() == 0 ? -1 : 0; }
+    virtual int read(uint8_t*, size_t) { return 0; }
+    virtual size_t write(uint8_t) { return 1; }
+    virtual size_t write(const uint8_t*, size_t size) { return size; }
+    virtual int availableForWrite() { return static_cast<int>(writable); }
+    virtual void flush() {}
+    virtual void stop() { FakeSocket::stop(); }
+    void setTimeout(unsigned long) {}
+    unsigned long getTimeout() { return 0; }
+};
+struct TestSocket : blinds::GuardedSocket<SocketBase> {
     bool moving = false;
-    void setMoving(bool on) { moving = on; }
+    void setMoving(bool on) {
+        moving = on;
+        GuardedSocket::setMoving(on);
+    }
 };
 
 typedef hakit::PubSubClientPort<FakePubSubClient, TestSocket> SimPort;
@@ -154,7 +175,7 @@ struct Sim {
     void step() {
         if (device->latchUp.high != up) device->latchUp.edge(up, clock.now());
         if (device->latchDown.high != down) device->latchDown.edge(down, clock.now());
-        mqtt().linkDown = !wifi;
+        mqtt().linkDown = !wifi || device->socket.isDead();      // the real client asks connected()
         const blinds::ButtonInput u = take(device->latchUp, up), d = take(device->latchDown, down);
         app().loop(clock.now(), wifi, u, d);
         catchUp();

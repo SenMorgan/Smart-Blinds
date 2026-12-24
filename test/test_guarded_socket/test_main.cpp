@@ -9,29 +9,42 @@
 
 using namespace blinds;
 
-// The virtual functions of WiFiClient that matter here.
+// WiFiClient of core 3.1.2. Its functions call each other through the vtable, so a derived class is
+// called back: read() and connected() ask available(), connect() by name calls stop(). The fake does
+// the same, or a recursion would show only on the device. read(buffer) goes straight to the data.
 struct FakeClient {
     virtual ~FakeClient() = default;
     std::deque<uint8_t> in;
     std::string out;
     int room = 1072, stops = 0, flushes = 0;
-    bool open = false;
+    bool open = false, closing = false;                // closing: the other end has closed, data may be left
     unsigned long timeout = 2000, timeoutAtWrite = 0;
 
     void feed(const std::string& bytes) { in.insert(in.end(), bytes.begin(), bytes.end()); }
     void setTimeout(unsigned long ms) { timeout = ms; }
     unsigned long getTimeout() const { return timeout; }
 
-    virtual int connect(const char*, uint16_t) { open = true; return 1; }
-    virtual uint8_t connected() { return open; }
+    virtual int connect(const char*, uint16_t) {
+        if (open) stop();
+        open = true;
+        return 1;
+    }
+    virtual uint8_t connected() { return open && (!closing || available() > 0); }
     virtual int available() { return static_cast<int>(in.size()); }
     virtual int read() {
-        if (in.empty()) return -1;
+        if (available() == 0) return -1;
         const int byte = in.front();
         in.pop_front();
         return byte;
     }
-    virtual int read(uint8_t*, size_t) { return -1; }
+    virtual int read(uint8_t* buffer, size_t size) {
+        size_t n = 0;
+        for (; n < size && !in.empty(); ++n) {
+            buffer[n] = in.front();
+            in.pop_front();
+        }
+        return static_cast<int>(n);
+    }
     virtual size_t write(uint8_t byte) { return write(&byte, 1); }
     virtual size_t write(const uint8_t* data, size_t size) {
         timeoutAtWrite = timeout;
@@ -40,7 +53,7 @@ struct FakeClient {
     }
     virtual int availableForWrite() { return room; }
     virtual void flush() { ++flushes; }
-    virtual void stop() { ++stops; open = false; in.clear(); }
+    virtual void stop() { ++stops; open = closing = false; in.clear(); }
 };
 
 typedef GuardedSocket<FakeClient> Sock;
@@ -176,6 +189,16 @@ static void a_button_ends_the_wait_for_the_broker() {
     TEST_ASSERT_EQUAL(1, s.connected());
 }
 
+static void data_left_after_the_other_end_closed() {
+    Sock s;
+    handshake(s);
+    s.feed(std::string("\x30\x01x\x30", 4));           // a packet, and the first byte of one that never ends
+    s.closing = true;
+    TEST_ASSERT_EQUAL(1, s.connected());
+    TEST_ASSERT_EQUAL(3, readAll(s).size());
+    TEST_ASSERT_EQUAL(0, s.connected());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(a_packet_shows_only_when_complete);
@@ -186,5 +209,6 @@ int main() {
     RUN_TEST(moving_writes_do_not_wait);
     RUN_TEST(moving_stop_is_postponed);
     RUN_TEST(a_button_ends_the_wait_for_the_broker);
+    RUN_TEST(data_left_after_the_other_end_closed);
     return UNITY_END();
 }
