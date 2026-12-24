@@ -53,7 +53,9 @@ struct ButtonInput {
     uint32_t pressedAt;
 };
 
-enum class Press : uint8_t { None, Up, Down };
+// Both: a new press while the other button is held or stuck, or both at once. It names no direction,
+// so it starts nothing, but it stops a moving blind.
+enum class Press : uint8_t { None, Up, Down, Both };
 
 class Buttons {
 public:
@@ -65,13 +67,10 @@ public:
         polledAt_ = now;
         if (sample) sampledAt_ = now;
 
-        bool pressedUp = up_.update(now, up, blocked, sample);
-        bool pressedDown = down_.update(now, down, blocked, sample);
-        if (up.level && down.level) {                  // a short circuit or both at once: no guess
-            up_.armed = down_.armed = false;
-            return Press::None;
-        }
-        if (pressedUp == pressedDown) return Press::None;
+        const bool pressedUp = up_.update(now, up, blocked, sample);
+        const bool pressedDown = down_.update(now, down, blocked, sample);
+        if (!pressedUp && !pressedDown) return Press::None;
+        if ((pressedUp && (pressedDown || down.level)) || (pressedDown && up.level)) return Press::Both;
         return pressedUp ? Press::Up : Press::Down;
     }
 

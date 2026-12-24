@@ -114,7 +114,8 @@ public:
         ports_.planner.kick();
         measurePause(now);
         const Press press = buttons_.poll(now, up, down);
-        if (press != Press::None) motion_.press(press == Press::Up ? 1 : -1, now);
+        if (press == Press::Both) motion_.stop(StopReason::Button);
+        else if (press != Press::None) motion_.press(press == Press::Up ? 1 : -1, now);
         motion_.tick(now);
 
         sock_.setMoving(!idle());

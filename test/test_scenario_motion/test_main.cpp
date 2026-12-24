@@ -237,6 +237,61 @@ static void a_bouncing_contact_is_one_press() {
     }
 }
 
+static void a_held_button_does_not_disable_the_other() {
+    for (bool Sim::*held : {&Sim::up, &Sim::down}) {
+        bool Sim::*other = held == &Sim::up ? &Sim::down : &Sim::up;
+        Sim s(true, 52000);
+        s.boot();
+        s.online();
+        s.*held = true;                                // starts the blind and stays pressed
+        s.run(2000);
+        TEST_ASSERT_TRUE(s.phase() == Phase::Moving);
+        s.press(other);
+        TEST_ASSERT_TRUE(s.runUntil(Phase::Idle, 4000));
+        TEST_ASSERT_TRUE(s.motion().stopReason() == blinds::StopReason::Button);
+        s.press(other);                                // at rest, two buttons give no direction
+        s.run(3000);
+        TEST_ASSERT_EQUAL(1, s.driver().arms);
+    }
+}
+
+static void a_button_stuck_from_boot_does_not_disable_the_other() {
+    for (bool Sim::*stuck : {&Sim::up, &Sim::down}) {
+        bool Sim::*other = stuck == &Sim::up ? &Sim::down : &Sim::up;
+        for (const char* payload : {"0", "100"}) {
+            Sim s(true, 52000);
+            s.*stuck = true;
+            s.boot();
+            s.run(15000);
+            TEST_ASSERT_EQUAL(0, s.driver().arms);
+            s.command(kPositionSet, payload);
+            s.run(2000);
+            TEST_ASSERT_TRUE(s.phase() == Phase::Moving);
+            s.press(other);
+            TEST_ASSERT_TRUE(s.runUntil(Phase::Idle, 4000));
+            TEST_ASSERT_TRUE(s.motion().stopReason() == blinds::StopReason::Button);
+            s.*stuck = false;
+            s.run(3000);
+            TEST_ASSERT_EQUAL(1, s.driver().arms);     // letting go starts nothing
+        }
+    }
+}
+
+static void both_buttons_stop_a_correction_while_unknown() {
+    Sim s(false);
+    s.up = true;
+    s.boot();
+    s.online();
+    s.command("smart-blinds/correct_step/set", "10000");
+    s.command("smart-blinds/correct_down/set", "PRESS");
+    s.run(1000);
+    s.press(&Sim::down);
+    TEST_ASSERT_TRUE(s.runUntil(Phase::Idle, 4000));
+    TEST_ASSERT_TRUE(s.motor() > -5000);
+    TEST_ASSERT_EQUAL(1, s.driver().arms);
+    TEST_ASSERT_FALSE(s.known());
+}
+
 static void wall_buttons_unknown_move_one_step() {
     Sim s(false);
     s.boot();
@@ -324,6 +379,9 @@ int main() {
     RUN_TEST(wall_buttons_known);
     RUN_TEST(hammering_a_button_never_lets_the_blind_run_on);
     RUN_TEST(a_bouncing_contact_is_one_press);
+    RUN_TEST(a_held_button_does_not_disable_the_other);
+    RUN_TEST(a_button_stuck_from_boot_does_not_disable_the_other);
+    RUN_TEST(both_buttons_stop_a_correction_while_unknown);
     RUN_TEST(wall_buttons_unknown_move_one_step);
     RUN_TEST(a_switch_held_at_boot_moves_nothing);
     RUN_TEST(reference_procedure);

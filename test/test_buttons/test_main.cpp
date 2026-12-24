@@ -1,3 +1,5 @@
+#include <initializer_list>
+
 #include <unity.h>
 
 #include "buttons.h"
@@ -10,7 +12,7 @@ struct Rig {
     EdgeLatch latch[2];
     bool pin[2] = {false, false};
     uint32_t now;
-    int ups = 0, downs = 0;
+    int ups = 0, downs = 0, both = 0;
 
     explicit Rig(uint32_t start = 1000) : now(start) {}
     void set(int i, bool level) {
@@ -28,6 +30,7 @@ struct Rig {
         const Press press = buttons.poll(now, up, down);
         ups += press == Press::Up;
         downs += press == Press::Down;
+        both += press == Press::Both;
     }
     void run(uint32_t ms) {
         while (ms--) {
@@ -185,15 +188,57 @@ static void a_remembered_press_that_bounces_counts_once() {
     r.expect(2, 0);
 }
 
-static void both_at_once_is_none() {
+static void both_at_once_is_no_direction() {
+    for (uint32_t apart = 0; apart < 50; apart += 7) {
+        Rig r;
+        r.run(200);
+        r.set(0, true);
+        r.run(apart);
+        r.set(1, true);
+        r.run(500);
+        r.set(1, false);
+        r.run(500);
+        r.expect(0, 0);
+        TEST_ASSERT_TRUE(r.both > 0);
+    }
+}
+
+static void a_press_beside_a_held_button_is_seen() {
+    for (bool fromBoot : {false, true}) {
+        for (int held : {0, 1}) {
+            for (uint32_t phase = 0; phase < 50; phase += 7) {
+                Rig r;
+                if (fromBoot) r.pin[held] = true;
+                r.run(200 + phase);
+                r.set(held, true);
+                r.run(1000);
+                const int ups = r.ups, downs = r.downs;
+                for (int i = 1; i <= 3; ++i) {
+                    r.set(1 - held, true);
+                    r.run(150);
+                    r.set(1 - held, false);
+                    r.run(150);
+                    TEST_ASSERT_EQUAL(i, r.both);
+                }
+                r.expect(ups, downs);
+                TEST_ASSERT_EQUAL(fromBoot ? 0 : 1, ups + downs);
+            }
+        }
+    }
+}
+
+static void a_remembered_press_beside_a_held_button() {
     Rig r;
+    r.pin[0] = true;
     r.run(200);
-    r.set(0, true);
+    r.now += 500;
     r.set(1, true);
-    r.run(500);
+    r.now += 100;
     r.set(1, false);
+    r.now += 100;
     r.run(500);
     r.expect(0, 0);
+    TEST_ASSERT_EQUAL(1, r.both);
 }
 
 static void across_rollover() {
@@ -219,7 +264,9 @@ int main() {
     RUN_TEST(still_held_after_a_short_block_counts_once);
     RUN_TEST(a_release_needs_two_samples);
     RUN_TEST(a_remembered_press_that_bounces_counts_once);
-    RUN_TEST(both_at_once_is_none);
+    RUN_TEST(both_at_once_is_no_direction);
+    RUN_TEST(a_press_beside_a_held_button_is_seen);
+    RUN_TEST(a_remembered_press_beside_a_held_button);
     RUN_TEST(across_rollover);
     return UNITY_END();
 }
