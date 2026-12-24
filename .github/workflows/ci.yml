@@ -1,0 +1,19 @@
+# Layers 1-3 (host tests, firmware build, Home Assistant contract) run in the kit's reusable
+# workflow. The tag after "@" is the kit version of this project; keep it equal to platformio.ini.
+name: ci
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  device:
+    uses: SenMorgan/ha-device-kit/.github/workflows/device-ci.yml@v1.0.0
+    with:
+      firmware_envs: d1_mini
+      pre_build: python -m unittest scripts/test_migrate_override.py

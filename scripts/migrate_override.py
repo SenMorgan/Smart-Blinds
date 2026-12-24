@@ -29,7 +29,7 @@ class Refused(Exception):
 def convert(text, cover_id=None, id_prefix=None, kit_folder=None):
     if re.search(r"^\[override\]", text, re.M):
         raise Refused("the file has the 2.0 layout already")
-    auth = re.search(r"^\s*--auth=(\S+)\s*$", text, re.M)
+    auth = re.search(r"^\s*--auth[=](\S+)\s*$", text, re.M)
     login = re.search(rf"^;.*{MARKER}.*\n;\s*user:\s*(\S+)\s*\n;\s*password:\s*(\S+)\s*$", text, re.M)
     if not auth:
         raise Refused("no --auth value")

@@ -1,6 +1,12 @@
+"""python -m unittest scripts/test_migrate_override.py"""
+
+import os
+import sys
 import unittest
 
-from migrate_override import Refused, convert
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from migrate_override import Refused, convert  # noqa: E402
 
 OLD = """[env:d1_mini-OTA]
 upload_flags =

@@ -1,111 +1,135 @@
-# Smart Blinds Controller
+# Smart Blinds
 
-Motorized Smart Roller Blinds Controller with MQTT and WEB configuration portal. <br>
-The project was created on 07.08.2019 in Arduino IDE and rebuild in PlatformIO 01.09.2021
-
-<br>
-
-
-[![Build with PlatformIO](https://img.shields.io/badge/Build%20with-PlatformIO-orange)](https://platformio.org/)
-
-[![ESP8266](https://img.shields.io/badge/ESP-8266-000000.svg?longCache=true&style=flat&colorA=AA101F)](https://www.espressif.com/en/products/socs/esp8266)
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-brightgreen.svg)](https://opensource.org/licenses/MIT)
-
-<br>
+Moves a roller blind with a stepper motor: two wall buttons, and a cover in Home Assistant over MQTT.
+Started in 2019; version 2 is built on [ha-device-kit](https://github.com/SenMorgan/ha-device-kit).
 
 ![](Smart-blinds.gif)
 
-<br>
+Needs Home Assistant 2026.12.2 or newer and an MQTT broker. No YAML: the device announces itself.
 
-## Wiring Schematic
+## Hardware
+
+Wemos D1 mini (ESP8266, 4 MB) and a stepper driver with STEP, DIR and ENABLE.
 
 ![](Smart-Blinds-Breadboard-Scheme.png)
 
-<br>
+| Signal | Pin | Level |
+|---|---|---|
+| STEP | D1, GPIO5 | rising edge = one step |
+| DIR | D2, GPIO4 | HIGH = opening |
+| ENABLE | D3, GPIO0 | LOW = motor on; the board pulls it up, so the motor is off during a reset |
+| LED | D4, GPIO2 | LOW = on |
+| Button up / down | D6, GPIO12 / D7, GPIO13 | HIGH = pressed; needs an external pull-down |
 
-## Getting Started 
+There is **no end stop and no position sensor**. The position is a count of motor steps from a point
+that you confirm by eye.
 
-- Upload latest release to your ESP8266 module.
-- When your ESP starts up, it sets it up in Station mode and tries to connect to a previously saved Access Point.
-- If this is unsuccessful (or no previous network saved) it moves the ESP into Access Point mode and spins up a DNS and WebServer. Reading buttons and stepper control are not enabled at that point.
-- Using any WiFi-enabled device with a browser (computer, phone, tablet) connect to the newly created Access Point with default name **Smart_Blinds** and password **12345678** (`CONFIG_AP_PASSWORD` in `lib/defs/def.h`).
-- Because of the Captive Portal and the DNS server you will either get a 'Join to network' type of popup or get any domain you try to access redirected to the configuration portal. If not, type *192.168.4.1* in your browser.
-- Choose one of the access points scanned and enter the password.
-- Set up your MQTT, OTA and stepper motor setting. Stored passwords are not shown, leave the field empty to keep the current one.
-- Set the OTA password: OTA updates are disabled without it.
-- Click *Save*.
-- ESP now will try to connect. If successful, it relinquishes control back to your app. If not, please reset ESP and reconnect to AP to reconfigure the device.
-- Build-in LED will flash 5 times when it will be ready.
-- When the ESP has connected to WiFi and MQTT, you can start sending commands by MQTT.
+## First flash
 
-<br>
+1. Copy `platformio_override.ini.example` to `platformio_override.ini` and fill it in. The file is
+   ignored by git. An empty mandatory setting stops the build with its name.
+2. Create the broker login `smart-blinds` (always equal to the slug).
+3. `pio run -e d1_mini -t upload` over USB, later `pio run -e d1_mini-OTA -t upload`.
 
-Remember that you have only **180 seconds** by default to configure your ESP. After timeout, AP will be disabled and ESP will be able to read buttons and control the stepper.
+| Setting | Meaning |
+|---|---|
+| `ota_password`, `ota_host` | password of over-the-air updates; where to find the device |
+| `WIFI_SSID`, `WIFI_PASSWORD` | the network |
+| `WIFI_SSID_2`, `WIFI_PASSWORD_2` | optional second network |
+| `MQTT_HOST`, `MQTT_PORT`, `MQTT_PASSWORD` | the broker; prefer an IP address to a name |
+| `HAKIT_SLUG`, `HAKIT_DEVICE_ID`, `BLINDS_DEVICE_NAME` | a second unit needs its own three |
+| `LEGACY_OID_COVER`, `LEGACY_OID_PREFIX` | entity ids of a unit that ran 1.x |
 
-The Access Point is started only at boot. If WiFi is lost while the device is running, it keeps working and reconnects by itself.
+There is no access point and no web page. Everything else is set in Home Assistant.
 
-If you want to change some settings after a successful connection, then you have two ways:
-- Switch off your Access Point and reset ESP - when ESP starts up, it sets it up in Station mode.
-- Erase all settings by pressing *Reset* button 3 times - build-in LED will start blinking many times and AP will be activated.
+## Reference: telling the device where "closed" is
 
-<br>
+Needed when *Reference needed* shows a problem and the cover is `unknown`: after the first start, after a
+power cut during a movement, or when stored data was damaged. Until then the cover does not obey
+open, close and position commands.
 
-## MQTT:
- - MQTT and all other settings can be found in `lib/defs/def.h`. The base topic (default `blinds/`) can be changed in the configuration portal.
- - Before v1.2.0 the default base topic was `/blinds/`. It is replaced with `blinds/` automatically at the first boot (and messages retained in the old topics are removed), other topics are kept. Update your automations if they use the topics directly.
- - Position, availability, uptime and Wi-Fi signal are reported every `PUBLISH_STEP_LONG` (default **5** minutes) and after every movement. Wi-Fi signal is also reported when it changes by `RSSI_MIN_CHANGE` (default **5** dBm). While moving, position is also published on every 1% change (at most every `PUBLISH_POSITION_MIN_INTERVAL`, default **0.25** s).
+1. Press *Correct zero down* or *Correct zero up* until the blind is exactly closed. Each press moves it
+   by *Correct zero step* (default 1000 motor steps, about 1 % of the travel). The wall buttons do the same.
+2. Press *Set closed position*. The cover becomes `closed`.
 
-| Topic | Direction | Payload | Retained |
-|---|---|---|---|
-| `blinds/set` | to device | `OPEN`, `CLOSE`, `STOP`, `CORRECT_UP`, `CORRECT_DOWN` | no |
-| `blinds/set_position` | to device | `0`..`100` | no |
-| `blinds/correct_step/set` | to device | correction step in motor steps (`100`..`10000`) | no |
-| `blinds/position` | from device | `0`..`100` (100 = open) | yes |
-| `blinds/state` | from device | `opening`, `closing`, `open`, `closed`, `stopped` | yes |
-| `blinds/correct_step` | from device | current correction step | yes |
-| `blinds/availability` | from device | `online` / `offline` (LWT) | yes |
-| `blinds/uptime` | from device | seconds since boot | no |
-| `blinds/rssi` | from device | Wi-Fi signal in dBm | no |
+If the blind has only drifted a little, use step 1 alone: it moves the blind without changing the
+reported position.
 
-`CORRECT_UP` / `CORRECT_DOWN` shift the zero point by the correction step (default `CORRECTION_OFFSET` = 1000 motor steps). The step is saved to EEPROM a few seconds after the last change. Corrections received while moving are applied after the movement ends, `STOP` cancels them.
+## Behaviour
 
-Position is saved after every movement. If power is lost or the controller is reset while moving, the real position is unknown: it is not reported until the next completed movement (state is `stopped`), and the zero point has to be checked and corrected with `CORRECT_UP` / `CORRECT_DOWN`.
+- **No movement starts by itself**: not after a power cut, a restart, a reconnect or a failed update.
+  Retained commands are deleted at every connect, and for 3 s after it only `STOP` is obeyed.
+- Wall buttons: the first press starts, the next one stops, a second press within a second turns
+  round. They work without WiFi and without the broker. A press while the device waits for a
+  broker that does not answer is carried out up to 2 s later; an older one is dropped.
+- A power cut at rest keeps the position. A reset or crash during a movement keeps it too, because every
+  step is counted in memory that survives a reset; the movement is not continued.
+- If the program hangs during a movement, the motor slows down and stops after a quarter of a second.
+- The motor is held for 2 s after a movement, then switched off.
+- Updates wait until the blind stands still and the motor is off.
+- After three crashes in a row, each within a minute, the device starts in safe mode for 10 minutes: only
+  WiFi and updates, the LED blinks fast, buttons and motor are off.
 
-OTA updates are started only when the blinds stand still.
+## Entities
 
-<br>
+| Entity | Topic | Values |
+|---|---|---|
+| `cover.smart_blinds_cover` | `smart-blinds/cover/state`, `…/cover/position` | `opening`, `closing`, `stopped`, `None` (unknown); 0-100, 100 = open, no message while unknown |
+| `number.…_correct_step` | `smart-blinds/correct_step/state` | 100-10000 steps |
+| `number.…_max_position` (Travel length) | `smart-blinds/max_position/state` | 1000-10000000 steps |
+| `number.…_max_speed` | `smart-blinds/max_speed/state` | 100-5000 steps/s |
+| `number.…_acceleration` | `smart-blinds/acceleration/state` | 100-20000 steps/s² |
+| `button.…_correct_up`, `…_correct_down`, `…_set_closed` | none | |
+| `binary_sensor.…_reference_needed` | `smart-blinds/state` | `ON`, `OFF` |
+| `sensor.…_stop_reason` | `smart-blinds/state` | `none`, `target`, `command`, `button`, `loop_stall`, `restart` |
+| `sensor.…_storage_status` | `smart-blinds/state` | `ok`, `migrated`, `defaults`, `error` |
+| `sensor.…_restart_reason`, `…_uptime`, `…_rssi` | `smart-blinds/state` | `rssi` is disabled by default |
 
-## Home Assistant
+`smart-blinds/state` is one JSON document, not retained, sent on a change and every 5 minutes. The
+other topics are retained. `smart-blinds/availability` is `online` or `offline`.
 
-The device announces itself via MQTT device-based discovery (`homeassistant/device/smart_blinds/config`), no YAML is needed. Home Assistant 2025.10 or newer is required.
-It creates the device *Bedroom Blinds* with the cover (`cover.bedroom`, `unique_id: bedroom_cover`), *Correct Zero Up/Down* buttons,
-a *Correct Zero Step* slider and *Uptime* / *Wi-Fi Signal* diagnostic sensors. Discovery is republished after every reconnect
-and up to 5 seconds after Home Assistant publishes `online` to `homeassistant/status`.
+| Command topic | Payload |
+|---|---|
+| `smart-blinds/cover/set` | `OPEN`, `CLOSE`, `STOP` |
+| `smart-blinds/cover/position/set` | 0-100 |
+| `smart-blinds/correct_up/set`, `…/correct_down/set`, `…/set_closed/set` | `PRESS` |
+| `smart-blinds/<number>/set` | see the ranges above; refused while the motor is on |
 
-If you still have a manual YAML cover with `unique_id: bedroom_cover`, remove it.
+Anything else is refused, and the present state is sent again. Never send commands retained.
 
-<br>
+## If something goes wrong
 
-## Notes
+- **Unreachable:** connect USB, `pio run -e d1_mini -t upload`. Settings and position survive.
+- **`storage_status` is `defaults`:** enter the four numbers again, then do the reference.
+- **`storage_status` is `error`:** the flash could not be written. The device refuses to move, since a
+  power cut would leave a wrong position; look at the serial log (115200 baud).
+- Serial log: `pio device monitor`.
 
-Host tests of the firmware logic (no board needed, `g++` in PATH): `python tests/host/run.py`.
+## Hardware checklist after a new firmware
 
-All libraries are downloaded automatically by PlatformIO (see `lib_deps` in `platformio.ini`).
+1. *Correct zero up* moves the blind up by about 1 %, *down* moves it down.
+2. Open and close five times: smooth, and the closed position has not crept.
+3. `STOP` from Home Assistant and from a wall button; turning round with a second press.
+4. `250` and `abc` on the position topic, `open` on the command topic: nothing moves.
+5. A retained `OPEN`, then a broker restart: nothing moves, the retained message is gone.
+6. Power cut during a movement: `unknown`, `OPEN` does nothing, the reference procedure repairs it.
+7. Power cut at rest: position and numbers unchanged.
+8. Reset button during a movement: the motor lets go, the position stays right.
+9. Broker off for 10 minutes, then WiFi off for 5: the wall buttons work, clean recovery.
+10. Many messages to `smart-blinds/x/set` during a movement: the sound stays even. The serial log shows the
+    longest pause of the program while moving.
+11. Restart Home Assistant: all entities come back.
+12. Update with the same version; with a wrong password (refused, nothing moves); started during a
+    movement (waits or times out).
+13. 24 hours: no unexplained reconnects.
 
-Use the `d1_mini` environment for the first flash over USB (`pio run -e d1_mini -t upload`) and `d1_mini-OTA` for updates over the air. Copy `platformio_override.ini.example` to `platformio_override.ini` and put the OTA password (set in the configuration portal) there as `--auth=<password>`; this file is ignored by git. `upload_flags` there replaces the whole list from `platformio.ini`, so repeat `--port` and `--host_port` too.
+## Development
 
-<br>
+    pio test -e native                    # logic and whole-device scenarios, needs gcc
+    pio run -e d1_mini
 
-## Dependencies
-WiFiManager library v2.0.17 https://github.com/tzapu/WiFiManager
+`lib/` holds everything that decides, without Arduino code; `src/` is the hardware. See `CLAUDE.md`.
 
-Stepper Motor library v1.61 https://github.com/waspinator/AccelStepper
+## License
 
-MQTT library v2.8 https://github.com/knolleary/pubsubclient
-
-<br>
-
-## Copyright
-
-Copyright (c) 2021 Sen Morgan. Licensed under the MIT license, see LICENSE.md
+Copyright (c) 2021 Sen Morgan. MIT, see `LICENSE.md`.
