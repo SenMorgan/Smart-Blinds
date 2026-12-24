@@ -1,0 +1,99 @@
+#pragma once
+
+// The two wall buttons, HIGH = pressed, read every 50 ms. The wires run along the wall without a
+// pull-up in the firmware, so a press needs two samples in a row: a spike must not move the blind.
+// A button that is already HIGH at boot counts only after it was released.
+//
+// While loop() is blocked by a network call nobody samples. EdgeLatch, fed by a GPIO interrupt,
+// remembers a whole press from that time; poll() accepts it if it is at most 2.2 s old. Moving a
+// blind long after the press is worse than ignoring it.
+
+#include <stdint.h>
+
+namespace blinds {
+
+constexpr uint32_t kSampleMs = 50;
+constexpr uint32_t kMinPressMs = 40;
+constexpr uint32_t kBlockedMs = 100;                   // a longer pause between two polls: loop() was blocked
+constexpr uint32_t kMaxPressAgeMs = 2200;              // a dead broker blocks for 2 s (TCP timeout)
+
+struct EdgeLatch {
+    volatile uint32_t riseAt = 0;
+    volatile uint32_t pressedAt = 0;
+    volatile bool high = false;
+    volatile bool pressed = false;                     // a whole press since the last take()
+
+    // Interrupt, on both edges.
+    __attribute__((always_inline)) inline void edge(bool level, uint32_t now) {
+        if (level) {
+            if (!high) riseAt = now;
+            high = true;
+        } else if (high) {
+            high = false;
+            if (now - riseAt >= kMinPressMs) {
+                pressedAt = riseAt;
+                pressed = true;
+            }
+        }
+    }
+};
+
+struct ButtonInput {
+    bool level;
+    bool high;                                         // EdgeLatch, copied with interrupts off
+    uint32_t riseAt;
+    bool pressed;
+    uint32_t pressedAt;
+};
+
+enum class Press : uint8_t { None, Up, Down };
+
+class Buttons {
+public:
+    // Every iteration of loop().
+    Press poll(uint32_t now, const ButtonInput& up, const ButtonInput& down) {
+        const bool blocked = started_ && now - polledAt_ >= kBlockedMs;
+        const bool sample = !started_ || now - sampledAt_ >= kSampleMs;
+        started_ = true;
+        polledAt_ = now;
+        if (sample) sampledAt_ = now;
+
+        bool pressedUp = up_.update(now, up, blocked, sample);
+        bool pressedDown = down_.update(now, down, blocked, sample);
+        if (up.level && down.level) {                  // a short circuit or both at once: no guess
+            up_.armed = down_.armed = false;
+            return Press::None;
+        }
+        if (pressedUp == pressedDown) return Press::None;
+        return pressedUp ? Press::Up : Press::Down;
+    }
+
+private:
+    struct Side {
+        bool armed = false;                            // seen released since the last press
+        bool wasHigh = false;
+
+        bool update(uint32_t now, const ButtonInput& in, bool blocked, bool sample) {
+            bool press = false;
+            if (blocked && armed && in.pressed && now - in.pressedAt <= kMaxPressAgeMs) press = true;
+            if (sample) {
+                if (!in.level) {
+                    armed = true;
+                } else if (wasHigh && armed) {
+                    armed = false;
+                    // Pressed long ago and still held: dropped, it needs a new press
+                    if (!in.high || now - in.riseAt <= kMaxPressAgeMs) press = true;
+                }
+                wasHigh = in.level;
+            }
+            return press;
+        }
+    };
+
+    Side up_, down_;
+    uint32_t polledAt_ = 0;
+    uint32_t sampledAt_ = 0;
+    bool started_ = false;
+};
+
+}  // namespace blinds
