@@ -77,6 +77,7 @@ public:
     bool running() const { return running_; }
     uint32_t stepsDone() const { return done_; }       // of the current or the last move
     bool stalled() const { return stalled_; }          // the dead-man rule ended the last move
+    bool stallStopping() const { return running_ && stalled_; }
 
     // Interrupt: one step is being made. Returns the pause before the next one, 0: finished.
     __attribute__((always_inline)) inline uint32_t onTimer() {
