@@ -46,10 +46,10 @@ constexpr size_t kLegacyImageSize = 512;
 constexpr uint32_t kLegacyUnknownMarker = 0x504F533F;       // "POS?"
 constexpr int32_t kLegacyPositionLimit = 10000000;
 
-// Decision: 1.x called a position known after any completed move, even after a power cut in
-// the one before. Its word is taken once, because the owner closes the blind before the update.
-// false: the first boot of 2.0.0 asks for the reference procedure.
-constexpr bool kTrustLegacyPosition = true;
+// Decision, false is the safe side: the first boot of 2.x asks for the reference procedure.
+// 1.x called a position known after any completed move, even after a power cut in the one before.
+// true: its word is taken once.
+constexpr bool kTrustLegacyPosition = false;
 
 namespace detail {
 inline uint32_t legacyU32(const uint8_t* image, size_t offset) {
@@ -67,7 +67,8 @@ inline uint16_t legacyFloat(const uint8_t* image, size_t offset, Range range, ui
 
 // Layout of the 1.x struct, read by offset because "long" has another size on a host.
 // False: the image is erased or was never written by 1.x; the outputs are untouched.
-inline bool convertLegacy(const uint8_t image[kLegacyImageSize], Settings& settings, PositionRecord& position) {
+inline bool convertLegacy(const uint8_t image[kLegacyImageSize], Settings& settings, PositionRecord& position,
+                          bool trustPosition = kTrustLegacyPosition) {
     const uint32_t bootCounter = detail::legacyU32(image, 204);
     if (bootCounter == 0 || bootCounter == 0xFFFFFFFF) return false;
 
@@ -86,7 +87,7 @@ inline bool convertLegacy(const uint8_t image[kLegacyImageSize], Settings& setti
     // Without the real travel length a position means nothing
     if (saved >= -kLegacyPositionLimit && saved <= kLegacyPositionLimit && travelValid) {
         p.position = saved;
-        p.known = kTrustLegacyPosition && detail::legacyU32(image, 228) != kLegacyUnknownMarker;
+        p.known = trustPosition && detail::legacyU32(image, 228) != kLegacyUnknownMarker;
     }
     settings = s;
     position = p;

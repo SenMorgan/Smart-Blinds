@@ -36,8 +36,9 @@ Assistant contract is a new major version.
 - *Uptime* is the time of the last start and gets a new entity id. *RSSI* is disabled by default.
 - No access point, no web page and no reset by pressing Reset three times: WiFi, broker and
   passwords are build settings.
-- Speed, acceleration, travel, correction step and position are taken over from 1.x at the first start. The
-  1.x data is not changed, so 1.2.0 finds its settings again; its position is as old as the update.
+- Speed, acceleration, travel and correction step are taken over from 1.x at the first start. The position is
+  not: the cover is `unknown` until *Set closed position* is pressed once with the blind closed.
+- The 1.x data is not changed, so 1.2.0 finds its settings again; its position is as old as the update.
 
 ## [1.2.0]
 Hardened motion, access point and updates. The base of 2.0.0 and its rollback firmware.

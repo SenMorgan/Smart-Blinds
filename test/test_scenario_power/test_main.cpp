@@ -116,29 +116,30 @@ static void unknown_survives_moves_and_resets() {
     TEST_ASSERT_FALSE(s.known());
 }
 
-static void first_boot_converts_the_1x_image() {
+static void first_boot_converts_the_1x_settings_and_asks_for_a_reference() {
     Sim s(false);
-    const LegacyImage image = makeLegacyImage(52000, 7, 104000, 1500.0f, 1800.0f, 1000, 0);
+    const LegacyImage image = makeLegacyImage(52000, 7, 98000, 1500.0f, 1800.0f, 1000, 0);
     std::copy(image.begin(), image.end(), s.eeprom.begin());
-    s.shaft = 52000;
     s.boot("software");
     TEST_ASSERT_EQUAL(1, s.settingsFlash.writeCount);
     TEST_ASSERT_EQUAL(1, s.positionFlash.writeCount);
-    s.online();
-    TEST_ASSERT_TRUE(s.documentHas("\"storage_status\":\"migrated\""));
-    EXPECT_TEXT("104000", s.kept("smart-blinds/max_position/state"));
+    s.run(12000);
+    EXPECT_TEXT("98000", s.kept("smart-blinds/max_position/state"));
     EXPECT_TEXT("1500", s.kept("smart-blinds/max_speed/state"));
-    EXPECT_TEXT("50", s.kept(kPosition));
-    EXPECT_TEXT("stopped", s.kept(kState));
-    s.run(30000);
-    TEST_ASSERT_EQUAL(0, s.driver().arms);
+    expectUnknownAndRefusing(s, "\"storage_status\":\"migrated\"");
     s.powerLoss();
-    s.online();
-    TEST_ASSERT_TRUE(s.documentHas("\"storage_status\":\"ok\""));
-    TEST_ASSERT_EQUAL(52000, s.motion().position());
+    expectUnknownAndRefusing(s, "\"storage_status\":\"ok\"");
     TEST_ASSERT_EQUAL(1, s.settingsFlash.writeCount);
     TEST_ASSERT_EQUAL(1, s.positionFlash.writeCount);
     TEST_ASSERT_TRUE(std::equal(image.begin(), image.end(), s.eeprom.begin()));
+    s.command("smart-blinds/set_closed/set", "PRESS");       // the owner sees it closed
+    s.powerLoss();
+    TEST_ASSERT_TRUE(s.known());
+    TEST_ASSERT_EQUAL(0, s.motion().position());
+    s.online();
+    s.command(kSet, "OPEN");
+    s.runUntil(Phase::Idle);
+    TEST_ASSERT_EQUAL(98000, s.motor());
 }
 
 static void a_power_cut_in_the_middle_of_the_conversion() {
@@ -150,8 +151,7 @@ static void a_power_cut_in_the_middle_of_the_conversion() {
     s.settingsFlash.failWrites = false;
     s.powerLoss();
     TEST_ASSERT_EQUAL(98000, s.motion().settings().maxPosition);
-    TEST_ASSERT_TRUE(s.known());
-    TEST_ASSERT_EQUAL(52000, s.motion().position());
+    TEST_ASSERT_FALSE(s.known());
 }
 
 static void a_run_of_1x_in_between_needs_a_reference() {
@@ -253,7 +253,7 @@ int main() {
     RUN_TEST(reset_at_rest_keeps_the_position);
     RUN_TEST(power_loss_at_rest_keeps_the_position);
     RUN_TEST(unknown_survives_moves_and_resets);
-    RUN_TEST(first_boot_converts_the_1x_image);
+    RUN_TEST(first_boot_converts_the_1x_settings_and_asks_for_a_reference);
     RUN_TEST(a_power_cut_in_the_middle_of_the_conversion);
     RUN_TEST(a_run_of_1x_in_between_needs_a_reference);
     RUN_TEST(erased_everything_gives_defaults_and_unknown);

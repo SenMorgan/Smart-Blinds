@@ -44,8 +44,8 @@ There is no access point and no web page. Everything else is set in Home Assista
 
 ## Reference: telling the device where "closed" is
 
-Needed when *Reference needed* shows a problem and the cover is `unknown`: after the first start, after a
-power cut during a movement, or when stored data was damaged. Until then the cover does not obey
+Needed when *Reference needed* shows a problem and the cover is `unknown`: once after the first start (also after an
+update from 1.x), after a power cut or a reset while the motor was on, or when stored data was damaged. Until then the cover does not obey
 open, close and position commands.
 
 1. Press *Correct zero down* or *Correct zero up* until the blind is exactly closed. Each press moves it

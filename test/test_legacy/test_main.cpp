@@ -15,7 +15,7 @@ void setUp() {
 }
 void tearDown() {}
 
-static bool convert(const LegacyImage& image) { return convertLegacy(image.data(), s, p); }
+static bool convert(const LegacyImage& image) { return convertLegacy(image.data(), s, p, true); }
 
 static void converts_a_plain_image() {
     TEST_ASSERT_TRUE(convert(makeLegacyImage(52000, 7, 98000, 1500.0f, 1200.0f, 500, 0)));
@@ -27,6 +27,12 @@ static void converts_a_plain_image() {
     TEST_ASSERT_EQUAL(1, p.known);
     TEST_ASSERT_EQUAL(0, p.inMotion);
     TEST_ASSERT_EQUAL(0, p.direction);
+}
+
+static void the_position_of_1x_is_not_trusted_by_default() {
+    TEST_ASSERT_TRUE(convertLegacy(makeLegacyImage(52000, 7, 98000, 1500.0f, 1200.0f, 500, 0).data(), s, p));
+    TEST_ASSERT_EQUAL(98000, s.maxPosition);
+    TEST_ASSERT_EQUAL(0, p.known);
 }
 
 static void unknown_marker_gives_unknown_position() {
@@ -88,6 +94,7 @@ static void position_without_a_valid_travel_is_unknown() {
 int main() {
     UNITY_BEGIN();
     RUN_TEST(converts_a_plain_image);
+    RUN_TEST(the_position_of_1x_is_not_trusted_by_default);
     RUN_TEST(unknown_marker_gives_unknown_position);
     RUN_TEST(erased_flash_is_rejected);
     RUN_TEST(zero_filled_image_is_rejected);
