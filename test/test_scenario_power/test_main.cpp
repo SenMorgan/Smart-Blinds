@@ -48,47 +48,46 @@ static void power_loss_while_holding_is_unknown() {
     expectUnknownAndRefusing(s, "\"stop_reason\":\"restart\"");
 }
 
-static void reset_while_moving_keeps_the_position_and_does_not_resume() {
+// "external" is also what a short dip of the supply can look like, with the RTC memory intact.
+static void reset_while_the_motor_is_on_is_unknown() {
     for (const char* reason : {"external", "watchdog", "exception", "software"}) {
-        Sim s;
-        s.boot();
-        s.online();
-        s.command(kSet, "OPEN");
-        s.run(10000);
-        s.reset(reason);
-        TEST_ASSERT_TRUE(s.known());
-        TEST_ASSERT_EQUAL(s.motor(), s.motion().position());
-        s.run(30000);
-        TEST_ASSERT_EQUAL(0, s.driver().arms);
-        TEST_ASSERT_TRUE(s.documentHas("\"stop_reason\":\"restart\""));
-        s.command(kSet, "CLOSE");
-        s.runUntil(Phase::Idle);
-        TEST_ASSERT_EQUAL(0, s.motor());
+        for (Phase phase : {Phase::Moving, Phase::Holding}) {
+            Sim s;
+            s.boot();
+            s.online();
+            s.command(kPositionSet, "10");
+            TEST_ASSERT_TRUE(s.runUntil(phase));
+            s.run(1000);
+            TEST_ASSERT_TRUE(s.phase() == phase);
+            s.reset(reason);
+            s.run(30000);
+            expectUnknownAndRefusing(s, "\"stop_reason\":\"restart\"");
+            s.reset(reason);                           // a second reset, at rest, does not make it known
+            TEST_ASSERT_FALSE(s.known());
+        }
     }
 }
 
-// The loop hangs until the watchdog: the motor ramps down meanwhile, and the count goes on.
-static void reset_after_a_hang_keeps_the_exact_position() {
+static void repeated_resets_in_motion_never_give_a_known_position() {
     Sim s;
     s.boot();
-    s.online();
-    s.command(kSet, "OPEN");
-    s.run(10000);
-    s.stall(3200);
-    s.reset("watchdog");
-    TEST_ASSERT_TRUE(s.known());
-    TEST_ASSERT_EQUAL(s.motor(), s.motion().position());
+    for (int i = 0; i < 5; ++i) {
+        s.online();
+        s.command(kSet, "OPEN");
+        s.command("smart-blinds/correct_up/set", "PRESS");
+        s.run(300);
+        s.reset("external");
+        TEST_ASSERT_FALSE(s.known());
+    }
 }
 
-static void reset_while_holding_keeps_the_position() {
-    Sim s;
+static void reset_at_rest_keeps_the_position() {
+    Sim s(true, 52000);
     s.boot();
     s.online();
-    s.command(kPositionSet, "10");
-    s.runUntil(Phase::Holding);
     s.reset();
     TEST_ASSERT_TRUE(s.known());
-    TEST_ASSERT_EQUAL(10400, s.motion().position());
+    TEST_ASSERT_EQUAL(52000, s.motion().position());
 }
 
 static void power_loss_at_rest_keeps_the_position() {
@@ -249,9 +248,9 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(power_loss_while_moving_is_unknown);
     RUN_TEST(power_loss_while_holding_is_unknown);
-    RUN_TEST(reset_while_moving_keeps_the_position_and_does_not_resume);
-    RUN_TEST(reset_after_a_hang_keeps_the_exact_position);
-    RUN_TEST(reset_while_holding_keeps_the_position);
+    RUN_TEST(reset_while_the_motor_is_on_is_unknown);
+    RUN_TEST(repeated_resets_in_motion_never_give_a_known_position);
+    RUN_TEST(reset_at_rest_keeps_the_position);
     RUN_TEST(power_loss_at_rest_keeps_the_position);
     RUN_TEST(unknown_survives_moves_and_resets);
     RUN_TEST(first_boot_converts_the_1x_image);

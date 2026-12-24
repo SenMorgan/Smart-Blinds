@@ -1,3 +1,5 @@
+#include <initializer_list>
+
 #include <unity.h>
 
 #include <hakit/testing/fake_storage.h>
@@ -13,7 +15,7 @@ static const uint32_t kCrc = 0x1234;
 struct Rig {
     FakeRtc rtc{kRtcPositionBytes}, steps{kRtcStepsBytes};
     FakeFlash flash;
-    PositionStore store{rtc, steps, flash};
+    PositionStore store{rtc, steps, flash, true};      // these tests cover the trusting variant as well
 
     void live(uint32_t count) {                        // the interrupt
         const uint32_t pair[2] = {count, ~count};
@@ -28,7 +30,7 @@ struct Rig {
         TEST_ASSERT_TRUE(store.markMoving(position, known));
         store.legStarted(position, known, direction);
     }
-    BootPosition reset(uint32_t crc = kCrc) { return PositionStore(rtc, steps, flash).load(nullptr, crc, false); }
+    BootPosition reset(uint32_t crc = kCrc) { return PositionStore(rtc, steps, flash, true).load(nullptr, crc, false); }
     BootPosition powerLoss() {
         rtc.powerLoss();
         steps.powerLoss();
@@ -70,6 +72,19 @@ static void reset_while_moving_keeps_the_exact_position() {
     down.moveFrom(50000, true, -1);
     down.live(1234);
     expect(down.reset(), true, 48766, StopReason::Restart);
+}
+
+// The default: the count is exact, the shaft may have slipped.
+static void reset_while_moving_is_unknown() {
+    for (int8_t direction : {1, 0, -1}) {
+        Rig r;
+        r.moveFrom(50000, true, direction);
+        r.live(1234);
+        expect(PositionStore(r.rtc, r.steps, r.flash).load(nullptr, kCrc, false), false, 0, StopReason::Restart);
+        r.store.legEnded(51234, true);                 // the hold after the move
+        expect(PositionStore(r.rtc, r.steps, r.flash).load(nullptr, kCrc, false), false, 0, StopReason::Restart);
+        expect(r.powerLoss(), false, 0, StopReason::Restart);
+    }
 }
 
 static void reset_during_a_correction_keeps_the_position() {
@@ -203,6 +218,7 @@ int main() {
     RUN_TEST(power_loss_while_moving_is_unknown);
     RUN_TEST(a_short_power_cut_that_spares_the_rtc_memory_is_unknown);
     RUN_TEST(reset_while_moving_keeps_the_exact_position);
+    RUN_TEST(reset_while_moving_is_unknown);
     RUN_TEST(reset_during_a_correction_keeps_the_position);
     RUN_TEST(reset_with_a_damaged_step_count_is_unknown);
     RUN_TEST(reset_between_two_legs);

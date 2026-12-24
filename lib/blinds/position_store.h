@@ -9,7 +9,8 @@
 // After a boot:
 //   power cut at rest         -> the flash position, as it was stored
 //   power cut during a move   -> unknown
-//   reset, crash, OTA restart -> RTC memory: start + steps, exact even if the loop hung for seconds
+//   reset at rest, OTA        -> RTC memory, the same position
+//   reset with the motor on   -> unknown (kTrustAfterResetInMotion)
 //   anything damaged          -> unknown
 //   1.x ran in between        -> unknown: it moved the blind without telling this record
 
@@ -28,10 +29,11 @@ constexpr uint32_t kSettingsMagic = 0x54455342;        // "BSET"
 constexpr uint32_t kPositionMagic = 0x534F5042;        // "BPOS"
 constexpr uint16_t kStoreVersion = 1;
 
-// Decision: a reset during a move (crash, watchdog, reset button) keeps the position known.
-// The step count is exact, but the motor stops without a ramp and loses its holding current.
-// false: such a reset asks for the reference procedure.
-constexpr bool kTrustAfterResetInMotion = true;
+// Decision, false is the safe side: a reset while the motor is on (crash, watchdog, reset
+// button, a supply dip that the chip reports as "external") asks for the reference procedure. The step
+// count is exact, but the motor stops without a ramp and may slip, a little more with every reset.
+// true: start + counted steps are taken as the position, exact even if the loop hung for seconds.
+constexpr bool kTrustAfterResetInMotion = false;
 
 // RTC memory in 4-byte blocks. A range the kit rejects has capacity 0: safe mode would never
 // trigger, without any message. Hence the checks.
@@ -66,8 +68,9 @@ struct BootPosition {
 
 class PositionStore : public PositionPort {
 public:
-    PositionStore(hakit::Storage& rtc, hakit::Storage& rtcSteps, hakit::Storage& flash)
-        : rtc_(rtc), steps_(rtcSteps), flash_(flash) {}
+    PositionStore(hakit::Storage& rtc, hakit::Storage& rtcSteps, hakit::Storage& flash,
+                  bool trustAfterResetInMotion = kTrustAfterResetInMotion)
+        : rtc_(rtc), steps_(rtcSteps), flash_(flash), trustAfterResetInMotion_(trustAfterResetInMotion) {}
 
     // legacy: the converted 1.x record, or nullptr when 2.x has run before. legacyCrc: of the 1.x
     // image as it is now. powerOn: RTC memory is not to be trusted even if it looks valid.
@@ -133,7 +136,7 @@ private:
         BootPosition boot = {live.position, live.known ? Trust::Known : Trust::Unknown, StopReason::None, true};
         if (!live.inMotion) return boot;
         boot.reason = StopReason::Restart;
-        if (!kTrustAfterResetInMotion) boot.trust = Trust::Unknown;
+        if (!trustAfterResetInMotion_) boot.trust = Trust::Unknown;
         if (live.direction == 0) return boot;
         uint32_t count[2] = {0, 0};
         if (steps_.read(0, reinterpret_cast<uint8_t*>(count), sizeof count) && count[0] == ~count[1]) {
@@ -161,6 +164,7 @@ private:
     hakit::Storage& rtc_;
     hakit::Storage& steps_;
     hakit::Storage& flash_;
+    const bool trustAfterResetInMotion_;
     uint32_t legacyCrc_ = 0;
 };
 
