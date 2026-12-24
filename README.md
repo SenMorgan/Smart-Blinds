@@ -54,6 +54,10 @@ open, close and position commands.
    by *Correct zero step* (default 1000 motor steps, about 1 % of the travel). The wall buttons do the same.
 2. Press *Set closed position*. The cover becomes `closed`.
 
+**Press *Set closed position* only when the blind is really closed.** The device cannot check it and obeys
+at any position: on an open blind, the next `OPEN` runs past the top by as much as the blind was open, up
+to the full travel. Keep this button out of automations and scripts, and off dashboards and voice control.
+
 If the blind has only drifted a little, use step 1 alone: it moves the blind without changing the
 reported position.
 
