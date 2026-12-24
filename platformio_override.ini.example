@@ -1,0 +1,8 @@
+[env:d1_mini-OTA]
+; Replaces upload_flags from platformio.ini completely, so list all flags here
+upload_flags =
+    --port=8266
+; TCP port on the PC the device connects back to, if a firewall allows only one
+    --host_port=41000
+; OTA password set in the configuration portal
+    --auth=***

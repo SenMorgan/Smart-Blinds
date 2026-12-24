@@ -11,7 +11,7 @@
  *  Notes:
  *  - The MQTT base topic can be changed in the configuration portal, so the
  *    template uses HA_TOPIC_PLACEHOLDER ('@') which is replaced with the
- *    runtime base topic (e.g. "/blinds/") while streaming.
+ *    runtime base topic (e.g. "blinds/") while streaming.
  *  - Topics are written in full instead of using "~": a root-level "~" is
  *    not inherited by the components in device-based discovery, only the
  *    shared options are (availability, payloads, state/command topic...).

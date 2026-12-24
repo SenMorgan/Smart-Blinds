@@ -21,20 +21,34 @@
 #include <ESP8266mDNS.h>
 #include <PubSubClient.h>
 
+static_assert(sizeof(CONFIG_AP_PASSWORD) - 1 >= 8 && sizeof(CONFIG_AP_PASSWORD) - 1 <= 63,
+              "WPA2 password must be 8 to 63 characters long");
+
 WiFiManager WiFiMan;
 AccelStepper stepper(1, PIN_STEP, PIN_DIR);
 
 WiFiClient espClient;
 PubSubClient mqttClient(espClient);
 
-uint32_t lastPublishTime = 0, publishInterval = 0, stepperLastTriggered = 0;
+uint32_t lastPublishTime = 0, lastReconnectTime = 0, stepperLastTriggered = 0;
 bool publishNow = true;
 bool saveToEEPROMflag = false;
 // set when Home Assistant restarts and discovery must be sent again
 bool discoveryPending = false;
+uint32_t discoveryRequestTime = 0, discoveryDelay = 0;
+// set after discovery: values that are not retained must be sent again
+bool statesPending = false;
+uint32_t lastDiscoveryTime = 0;
+// base topic was changed from OLD_DEFAULT_TOPIC, retained messages there must be removed
+bool oldTopicsCleanupPending = false;
+int lastPublishedRssi = 0;
 // correction step is saved to EEPROM only after it stayed unchanged for a while
 bool correctStepSavePending = false;
 uint32_t correctStepChangedTime = 0;
+// stepper_prog() mode: 0 - idle (position is saved), 1 - moving, 2 - holding after the stop
+uint8_t stepperMode = 0;
+// zero point shift requested by CORRECT_UP/DOWN, applied as soon as the stepper stands still
+long pendingCorrection = 0;
 // last published position in % (-1 = nothing published yet) and when it was sent
 long lastPublishedPercent = -1;
 uint32_t lastPositionPublishTime = 0;
@@ -140,19 +154,64 @@ void sanitize_params()
     copy_str(params.hostname, DEFAULT_HOSTNAME);
   if (params.mqttTopic[0] == '\0')
     copy_str(params.mqttTopic, DEFAULT_TOPIC);
-  if (params.maxPosition <= 0)
+  // wildcards are not allowed in topics to publish to, broker would drop the connection
+  if (strpbrk(params.mqttTopic, "#+") != nullptr)
+    copy_str(params.mqttTopic, DEFAULT_TOPIC);
+  long port = atol(params.mqttPort);
+  if (port <= 0 || port > 65535)
+    copy_str(params.mqttPort, DEFAULT_MQTT_PORT);
+  if (params.maxPosition <= 0 || params.maxPosition > POSITION_LIMIT)
     params.maxPosition = DEFAULT_MAX_POSITION;
-  if (!(params.maxSpeed > 0)) // also catches NaN
+  if (!(params.maxSpeed > 0 && params.maxSpeed <= STEPPER_SPEED_LIMIT)) // also catches NaN
     params.maxSpeed = DEFAULT_STEPPER_MAX_SPEED;
-  if (!(params.acceleration > 0))
+  if (!(params.acceleration > 0 && params.acceleration <= STEPPER_ACCELERATION_LIMIT))
     params.acceleration = DEFAULT_STEPPER_ACCELERATION;
   if (params.correctStep < CORRECTION_STEP_MIN || params.correctStep > CORRECTION_STEP_MAX)
     params.correctStep = CORRECTION_OFFSET;
+  // garbage instead of the saved position
+  if ((long)params.savedPos < -POSITION_LIMIT || (long)params.savedPos > POSITION_LIMIT)
+  {
+    params.savedPos = 0;
+    params.positionUnknown = POSITION_UNKNOWN_MARKER;
+  }
 }
 
 bool position_known()
 {
   return params.positionUnknown != POSITION_UNKNOWN_MARKER;
+}
+
+// Stepper stands still, its driver is released and the position is saved to EEPROM
+bool stepper_idle()
+{
+  return stepperMode == 0 && !stepper.isRunning();
+}
+
+// Mark the position in EEPROM as unknown before moving. If power is lost or the controller
+// is reset on the way, the outdated position is not trusted after the boot.
+// Only the EEPROM copy is marked: while running, the position is known and reported.
+void mark_saved_position_outdated()
+{
+  Params copy = params;
+  copy.positionUnknown = POSITION_UNKNOWN_MARKER;
+  EEPROM.put(0, copy);
+  EEPROM.commit();
+}
+
+// Stop smoothly and forget corrections that were not applied yet
+void stop_moving()
+{
+  pendingCorrection = 0;
+  stepper.stop();
+}
+
+// Parse a number, returns false for empty / non-numeric payloads ("abc", "12abc", "nan", "inf")
+bool parse_number(String text, double &value)
+{
+  text.trim();
+  char *end = nullptr;
+  value = strtod(text.c_str(), &end);
+  return end != text.c_str() && *end == '\0' && isfinite(value);
 }
 
 // Current position in 0~100% range
@@ -267,18 +326,36 @@ bool publish_discovery()
   {
     Serial.println("Discovery publish FAILED, dropping connection");
     // a half-sent packet must not be followed by other data on the same connection
-    mqttClient.disconnect();
+    // (disconnect() would append its own packet to it)
+    espClient.stop();
     return false;
   }
   Serial.println("Discovery published, " + String(length) + " bytes");
+  statesPending = true;
+  lastDiscoveryTime = millis();
   return true;
+}
+
+// Remove messages retained in the topics used before v1.2.0
+void clear_old_topics()
+{
+  const char *const suffixes[] = {MQTT_AVAILABILITY_TOPIC, MQTT_PUBLISH_TOPIC, MQTT_STATE_TOPIC, MQTT_CORRECT_STEP_TOPIC};
+  for (const char *suffix : suffixes)
+    if (!mqttClient.publish((String(OLD_DEFAULT_TOPIC) + suffix).c_str(), "", true))
+      return;
+  oldTopicsCleanupPending = false;
 }
 
 // Returns 1 if successfully reconnected to MQTT server
 bool reconnect()
 {
+  // don't block loop() with attempts that can't succeed
+  if (WiFi.status() != WL_CONNECTED || params.mqttServer[0] == '\0')
+    return 0;
+  // empty login means anonymous connection
+  const char *login = params.mqttLogin[0] ? params.mqttLogin : nullptr;
   // connecting to MQTT server, LWT: retained "offline" with QoS 1
-  if (mqttClient.connect(params.hostname, params.mqttLogin, params.mqttPass,
+  if (mqttClient.connect(params.hostname, login, login ? params.mqttPass : nullptr,
                          willTopic, MQTT_QOS, MQTT_RETAIN, MQTT_WILL_MESSAGE))
   {
     // overwrite retained "offline" will message right away
@@ -289,12 +366,19 @@ bool reconnect()
     mqttClient.subscribe(HA_STATUS_TOPIC);
     Serial.println("Successfully connected to " +
                    String(params.mqttServer) + ":" + String(params.mqttPort));
-    if (!publish_discovery())
+    // discovery may be skipped (invalid topic) with the connection still alive
+    publish_discovery();
+    if (!mqttClient.connected())
       return 0;
     // so Home Assistant never shows "unknown" after a reboot
     publish_correct_step();
     publish_position();
     publish_state();
+    // replace "opening"/"closing" retained by the broker if the movement was interrupted by a reset
+    if (!position_known())
+      mqttClient.publish(stateTopic, COVER_STATE_STOPPED, true);
+    if (oldTopicsCleanupPending)
+      clear_old_topics();
     return mqttClient.connected();
   }
   Serial.println("Can't connect to MQTT server...");
@@ -323,45 +407,44 @@ void callback(String topic, byte *payload, uint16_t length)
     }
     else if (msgString == MQTT_CMD_STOP)
     {
-      stepper.stop();
+      stop_moving();
       Serial.println("Received command STOP");
     }
     else if (msgString == MQTT_CMD_CORRECT_UP)
     {
-      // save actual positon, correct driver's zero point and return to saved position
-      long actualPosition = stepper.currentPosition();
-      stepper.setCurrentPosition(actualPosition - params.correctStep);
-      stepper.moveTo(actualPosition);
+      pendingCorrection -= params.correctStep;
       Serial.println("Received command CORRECT UP");
     }
 
     else if (msgString == MQTT_CMD_CORRECT_DOWN)
     {
-      // save actual positon, correct driver's zero point and return to saved position
-      long actualPosition = stepper.currentPosition();
-      stepper.setCurrentPosition(actualPosition + params.correctStep);
-      stepper.moveTo(actualPosition);
+      pendingCorrection += params.correctStep;
       Serial.println("Received command CORRECT DOWN");
     }
   }
   // position topic
   else if (topic == setPosTopic)
   {
-    stepper.moveTo(map(constrain(msgString.toInt(), 0, 100), 0, 100, 0, params.maxPosition));
+    double value;
+    // an invalid payload must not be treated as 0 (it would close the blinds)
+    if (!parse_number(msgString, value))
+    {
+      Serial.println("Ignored invalid position: " + msgString);
+      return;
+    }
+    stepper.moveTo(map(lround(constrain(value, 0.0, 100.0)), 0, 100, 0, params.maxPosition));
     Serial.println("Received go to " + msgString);
   }
   // correction step topic - only stores the value, never moves the shade
   else if (topic == correctStepSetTopic)
   {
-    char *end = nullptr;
-    double value = strtod(msgString.c_str(), &end);
-    // ignore empty / non-numeric payloads ("abc", "12abc", "nan", "inf")
-    if (msgString.length() == 0 || end == msgString.c_str() || *end != '\0' || !isfinite(value))
+    double value;
+    if (!parse_number(msgString, value))
     {
       Serial.println("Ignored invalid correction step: " + msgString);
       return;
     }
-    params.correctStep = constrain(lround(value), (long)CORRECTION_STEP_MIN, (long)CORRECTION_STEP_MAX);
+    params.correctStep = lround(constrain(value, (double)CORRECTION_STEP_MIN, (double)CORRECTION_STEP_MAX));
     // save to EEPROM later, when HA stops sending new slider values
     correctStepSavePending = true;
     correctStepChangedTime = millis();
@@ -372,8 +455,22 @@ void callback(String topic, byte *payload, uint16_t length)
   else if (topic == HA_STATUS_TOPIC)
   {
     if (msgString == HA_STATUS_ONLINE)
+    {
       discoveryPending = true;
+      discoveryRequestTime = millis();
+      discoveryDelay = random(DISCOVERY_MAX_DELAY);
+    }
   }
+}
+
+// Wi-Fi signal strength in dBm
+void publish_rssi()
+{
+  static char buff[12];
+  int rssi = WiFi.RSSI();
+  snprintf(buff, sizeof(buff), "%d", rssi);
+  if (mqttClient.publish(rssiTopic, buff))
+    lastPublishedRssi = rssi;
 }
 
 // Publish data to server
@@ -384,14 +481,16 @@ void publish_data()
   // publish current position to server in 0~100% range
   publish_position();
 
+  // the rest can wait: a blocked network write would interrupt step pulses
+  if (stepper.isRunning())
+    return;
+
   mqttClient.publish(availabililtyTopic, MQTT_AVAILABILITY_MESSAGE, true);
-  // uptime in seconds as plain integer
-  snprintf(buff, sizeof(buff), "%lu", (unsigned long)(millis() / 1000));
+  // uptime in seconds as plain integer (64-bit clock, because millis() wraps after 49.7 days)
+  snprintf(buff, sizeof(buff), "%lu", (unsigned long)(micros64() / 1000000ULL));
   mqttClient.publish(uptimeTopic, buff);
   Serial.println("Data was sent, time from start: " + String(buff) + " sec");
-  // Wi-Fi signal strength in dBm
-  snprintf(buff, sizeof(buff), "%d", (int)WiFi.RSSI());
-  mqttClient.publish(rssiTopic, buff);
+  publish_rssi();
 }
 
 // Reading buttons states
@@ -417,7 +516,7 @@ void buttons_read(void)
         stepper.moveTo(params.maxPosition);
       }
       else
-        stepper.stop();
+        stop_moving();
     }
     // reset flag if button released
     else if (!digitalRead(BUTTON_1) && !buttonUpReleased)
@@ -434,7 +533,7 @@ void buttons_read(void)
         stepper.moveTo(0);
       }
       else
-        stepper.stop();
+        stop_moving();
     }
     // reset flag if button released
     else if (!digitalRead(BUTTON_2) && !buttonDownReleased)
@@ -445,14 +544,23 @@ void buttons_read(void)
 // Controlling stepper modes and saving position to EEPROM
 void stepper_prog(void)
 {
-  static uint8_t stepperMode = 0;
+  // correct driver's zero point and return to the same position. Done only when standing still,
+  // because setCurrentPosition() stops the motor without deceleration and drops the target
+  if (pendingCorrection != 0 && !stepper.isRunning())
+  {
+    long actualPosition = stepper.currentPosition();
+    stepper.setCurrentPosition(actualPosition + pendingCorrection);
+    stepper.moveTo(actualPosition);
+    pendingCorrection = 0;
+  }
 
   switch (stepperMode)
   {
   case 0: // idle positon - not moving
     // waiting for target position to be changed
-    if (stepper.distanceToGo() != 0)
+    if (stepper.isRunning())
     {
+      mark_saved_position_outdated();
       stepper.enableOutputs();
       // force immediate publish to allow faster reporting
       publishNow = true;
@@ -471,7 +579,10 @@ void stepper_prog(void)
       stepperMode++;
       // after the first completed movement the position is considered known
       params.positionUnknown = 0;
-      set_cover_state(idle_state());
+      // position goes first: Home Assistant resolves "stopped" using the last known position
+      publish_position();
+      coverState = idle_state();
+      publish_state();
       // report final position right away
       publishNow = true;
     }
@@ -573,6 +684,12 @@ void setup(void)
   // if reset button wasn't pressed enough quickly - save same value
   params.resetCounterComp = params.resetCounter;
   sanitize_params();
+  // default topic has no leading slash since v1.2.0
+  if (strcmp(params.mqttTopic, OLD_DEFAULT_TOPIC) == 0)
+  {
+    copy_str(params.mqttTopic, DEFAULT_TOPIC);
+    oldTopicsCleanupPending = true;
+  }
   EEPROM.put(0, params);
   EEPROM.commit();
 
@@ -598,14 +715,15 @@ void setup(void)
   // setup some web configuration parameters
   WiFiManagerParameter custom_device_settings("<p>Device Settings</p>");
   WiFiManagerParameter custom_hostname("hostname", "Device Hostname", params.hostname, 32);
-  WiFiManagerParameter custom_ota_pass("otaPass", "OTA Password", params.otaPass, 32);
+  // stored passwords are never shown: the access point password is well-known
+  WiFiManagerParameter custom_ota_pass("otaPass", "OTA Password (empty = keep current)", "", 32);
 
   WiFiManagerParameter custom_mqtt_settings("<p>MQTT Settings</p>");
   WiFiManagerParameter custom_mqtt_server("mqttServer", "MQTT Server", params.mqttServer, 32);
   WiFiManagerParameter custom_mqtt_port("mqttPort", "MQTT Port", params.mqttPort, 6);
   WiFiManagerParameter custom_mqtt_topic("mqttTopic", "MQTT Topic", params.mqttTopic, 32);
   WiFiManagerParameter custom_mqtt_login("mqttLogin", "MQTT Login", params.mqttLogin, 32);
-  WiFiManagerParameter custom_mqtt_pass("mqttPass", "MQTT Password", params.mqttPass, 32);
+  WiFiManagerParameter custom_mqtt_pass("mqttPass", "MQTT Password (empty = keep current)", "", 32);
 
   WiFiManagerParameter custom_stepper_settings("<p>Stepper Settings</p>");
   IntParameter custom_max_position("max_poss", "Maximum Stepper Position", params.maxPosition);
@@ -640,8 +758,9 @@ void setup(void)
   WiFiMan.setConfigPortalTimeout(180);
   // needed to use saveWifiCallback
   WiFiMan.setBreakAfterConfig(true);
-  // use autoconnect and start web portal
-  if (!WiFiMan.autoConnect(params.hostname))
+  // connect to the saved WiFi, start access point with web portal if it was not found.
+  // Called only at boot: if WiFi is lost later, ESP just reconnects without starting the portal
+  if (!WiFiMan.autoConnect(params.hostname, CONFIG_AP_PASSWORD))
   {
     Serial.println("failed to connect and hit timeout");
   }
@@ -650,12 +769,14 @@ void setup(void)
   {
     // portal fields may be as long as the buffers, so copy with truncation
     copy_str(params.hostname, custom_hostname.getValue());
-    copy_str(params.otaPass, custom_ota_pass.getValue());
+    if (custom_ota_pass.getValue()[0])
+      copy_str(params.otaPass, custom_ota_pass.getValue());
     copy_str(params.mqttServer, custom_mqtt_server.getValue());
     copy_str(params.mqttPort, custom_mqtt_port.getValue());
     copy_str(params.mqttTopic, custom_mqtt_topic.getValue());
     copy_str(params.mqttLogin, custom_mqtt_login.getValue());
-    copy_str(params.mqttPass, custom_mqtt_pass.getValue());
+    if (custom_mqtt_pass.getValue()[0])
+      copy_str(params.mqttPass, custom_mqtt_pass.getValue());
 
     params.maxPosition = custom_max_position.getValue();
     params.maxSpeed = custom_max_speed.getValue();
@@ -684,6 +805,8 @@ void setup(void)
   coverState = idle_state();
 
   // MQTT initializing
+  espClient.setTimeout(NETWORK_TIMEOUT_MS);
+  mqttClient.setSocketTimeout(MQTT_REPLY_TIMEOUT_S);
   mqttClient.setServer(params.mqttServer, atoi(params.mqttPort));
   mqttClient.setCallback(callback);
   Serial.println("Connecting to MQTT server...");
@@ -695,11 +818,15 @@ void setup(void)
   // stepper isn't served during OTA, so release the coils to avoid overheating
   ArduinoOTA.onStart([]()
                      { stepper.disableOutputs(); });
-  ArduinoOTA.begin();
   ArduinoOTA.onProgress([](uint16_t progress, uint16_t total)
                         { digitalWrite(STATUS_LED, !digitalRead(STATUS_LED)); });
   ArduinoOTA.onEnd([]()
                    { digitalWrite(STATUS_LED, 1); });
+  // without a password anyone in the network could upload firmware
+  if (params.otaPass[0])
+    ArduinoOTA.begin();
+  else
+    Serial.println("OTA is disabled: password is not set");
 
   // stepper driver initializing
   stepper.setEnablePin(PIN_ENABLE);
@@ -720,16 +847,29 @@ void setup(void)
 
 void loop(void)
 {
-  ArduinoOTA.handle();
+  // update (and reboot after it) only when the position is saved, otherwise it would be lost
+  if (stepper_idle())
+    ArduinoOTA.handle();
+  else
+    MDNS.update(); // normally called by ArduinoOTA.handle()
 
-  uint32_t timeNow = millis();
   bool connectedToServer = mqttClient.loop();
+  // after mqttClient.loop(): timestamps set in its callback must not be newer than timeNow
+  uint32_t timeNow = millis();
 
-  // if it is time to publish data (subtraction keeps it safe across millis() overflow)
-  if (publishNow || timeNow - lastPublishTime >= publishInterval)
+  // send values that are not retained when Home Assistant is ready to receive them
+  if (statesPending && timeNow - lastDiscoveryTime >= STATES_AFTER_DISCOVERY_DELAY && !stepper.isRunning())
   {
-    // if we are connected to MQTT server
-    if (connectedToServer)
+    statesPending = false;
+    publishNow = true;
+  }
+
+  // if we are connected to MQTT server
+  if (connectedToServer)
+  {
+    static uint32_t lastRssiCheckTime = 0;
+    // if it is time to publish data (subtraction keeps it safe across millis() overflow)
+    if (publishNow || timeNow - lastPublishTime >= PUBLISH_STEP_LONG)
     {
       digitalWrite(STATUS_LED, 0); // blink buildin LED
       publish_data();              // publish data
@@ -737,16 +877,22 @@ void loop(void)
 
       publishNow = false;
       lastPublishTime = timeNow;
-      publishInterval = PUBLISH_STEP_LONG;
     }
-    // we can try to reconnect only if stepper isn't moving
-    else if (!stepper.distanceToGo() && timeNow - stepperLastTriggered > RECONNECT_DELAY)
+    else if (timeNow - lastRssiCheckTime >= RSSI_CHECK_INTERVAL && !stepper.isRunning())
     {
-      // publish immediately after successful reconnect, otherwise retry later
-      publishNow = reconnect();
-      lastPublishTime = timeNow;
-      publishInterval = PUBLISH_STEP_LONG;
+      lastRssiCheckTime = timeNow;
+      if (abs(WiFi.RSSI() - lastPublishedRssi) >= RSSI_MIN_CHANGE)
+        publish_rssi();
     }
+  }
+  // we can try to reconnect only if stepper isn't moving
+  else if (stepper_idle() && timeNow - lastReconnectTime >= RECONNECT_DELAY &&
+           timeNow - stepperLastTriggered > RECONNECT_DELAY)
+  {
+    // publish immediately after successful reconnect, otherwise retry later
+    publishNow = reconnect();
+    // count the delay from the end of the blocking attempt
+    lastReconnectTime = millis();
   }
 
   // while moving - publish position on every 1% change (rate limited)
@@ -758,15 +904,17 @@ void loop(void)
   }
 
   // Home Assistant came online again - republish discovery
-  if (discoveryPending && connectedToServer)
+  // (not while moving: it is bigger than TCP buffer, so sending waits for the network)
+  if (discoveryPending && connectedToServer && stepper_idle() && timeNow - discoveryRequestTime >= discoveryDelay)
   {
     discoveryPending = false;
     publish_discovery();
   }
 
   // save correction step once it stayed unchanged for a while
-  // (and not while moving: flash write blocks the CPU and would make the stepper stutter)
-  if (correctStepSavePending && !stepper.isRunning() &&
+  // (and only when idle: flash write blocks the CPU and would make the stepper stutter,
+  // also the saved position is marked as outdated until the movement is completely finished)
+  if (correctStepSavePending && stepper_idle() &&
       timeNow - correctStepChangedTime >= CORRECTION_STEP_SAVE_DELAY)
   {
     correctStepSavePending = false;

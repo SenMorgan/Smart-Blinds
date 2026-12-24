@@ -9,16 +9,21 @@
 #ifndef DEF_H
 #define DEF_H
 
-#define FIRMWARE_VERSION            "1.1.0"
+#define FIRMWARE_VERSION            "1.2.0"
 
 #define DEFAULT_HOSTNAME            "Smart_Blinds"
+// password of the configuration access point (8 to 63 characters, otherwise it won't work)
+#define CONFIG_AP_PASSWORD          "12345678"
 // how many times should reset button be pressed to call setting erase
 #define RESET_BUTTON_CYCLES         3
 // maximum delay between pressing reset button to call setting erase
 #define RESET_BUTTON_DELAY          500
 
 // MQTT definitions
-#define DEFAULT_TOPIC               "/blinds/"
+#define DEFAULT_TOPIC               "blinds/"
+// default topic before v1.2.0, replaced with the new one at boot
+#define OLD_DEFAULT_TOPIC           "/blinds/"
+#define DEFAULT_MQTT_PORT           "1883"
 #define MQTT_WILL_TOPIC             "availability"
 #define MQTT_QOS                    1
 #define MQTT_RETAIN                 1
@@ -68,11 +73,26 @@
 #define DEFAULT_STEPPER_MAX_SPEED       2000.0
 // acceleration/deceleration rate for stepper motor
 #define DEFAULT_STEPPER_ACCELERATION    1800.0
+// sanity limits for stored values (positions must also not overflow map() * 100)
+#define POSITION_LIMIT                  10000000L
+#define STEPPER_SPEED_LIMIT             100000.0f
+#define STEPPER_ACCELERATION_LIMIT      100000.0f
 // reconnecting to MQTT takes some time, so we need this value to delay
 // reconnecting when making operations
 #define RECONNECT_DELAY                 30000
+// network calls block loop() (buttons are not read), so keep their timeouts short
+#define NETWORK_TIMEOUT_MS              2000
+#define MQTT_REPLY_TIMEOUT_S            3
 // delay in ms between periodic reports (position, availability, uptime, rssi)
-#define PUBLISH_STEP_LONG               30000
+#define PUBLISH_STEP_LONG               300000
+// Wi-Fi signal is also reported when it has changed by this value (dBm), checked with this period (ms)
+#define RSSI_MIN_CHANGE                 5
+#define RSSI_CHECK_INTERVAL             15000
+// maximum random delay in ms of discovery after Home Assistant start, to not load the broker
+// with all devices at once
+#define DISCOVERY_MAX_DELAY             5000
+// Home Assistant needs some time after discovery to subscribe to the state topics (ms)
+#define STATES_AFTER_DISCOVERY_DELAY    10000
 // while moving, position is published on every 1% change, but not more often than this (ms)
 #define PUBLISH_POSITION_MIN_INTERVAL   250
 
