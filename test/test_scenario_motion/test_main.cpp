@@ -237,6 +237,125 @@ static void a_bouncing_contact_is_one_press() {
     }
 }
 
+// A wall switch with two positions and no middle: one line is always HIGH, a flip lets go of it and
+// closes the other one 15 ms later, with some bounce.
+static void flip(Sim& s, bool up) {
+    s.up = s.down = false;
+    s.run(15);
+    bool Sim::*line = up ? &Sim::up : &Sim::down;
+    for (int i = 0; i < 3; ++i) {
+        s.*line = true;
+        s.run(2);
+        s.*line = false;
+        s.run(1);
+    }
+    s.*line = true;
+}
+static void bootWithSwitchDown(Sim& s) {
+    s.down = true;
+    s.boot();
+    s.online();
+}
+
+static void a_two_position_switch_turns_the_blind_round() {
+    for (uint32_t after = 200; after <= 900; after += 25) {
+        Sim s(true, 52000);
+        bootWithSwitchDown(s);
+        flip(s, true);
+        s.run(after);
+        TEST_ASSERT_TRUE(s.motion().coverState() == blinds::CoverState::Opening);
+        flip(s, false);
+        s.run(2500);
+        TEST_ASSERT_TRUE(s.motion().coverState() == blinds::CoverState::Closing);
+        TEST_ASSERT_TRUE(s.runUntil(Phase::Idle));
+        TEST_ASSERT_EQUAL(0, s.motor());
+        TEST_ASSERT_EQUAL(0, s.motion().position());
+        TEST_ASSERT_EQUAL(0, s.driver().faults);
+    }
+}
+
+static void a_two_position_switch_stops_a_longer_move() {
+    for (uint32_t after : {1200u, 1500u, 5000u}) {
+        Sim s(true, 52000);
+        bootWithSwitchDown(s);
+        flip(s, true);
+        s.run(after);
+        const int arms = s.driver().arms;
+        flip(s, false);
+        TEST_ASSERT_TRUE(s.runUntil(Phase::Idle));
+        s.run(5000);
+        TEST_ASSERT_EQUAL(arms, s.driver().arms);
+        TEST_ASSERT_TRUE(s.motion().stopReason() == blinds::StopReason::Button);
+        TEST_ASSERT_EQUAL(s.motor(), s.motion().position());
+        // The switch stands on "down" now: up and at once down again goes down
+        flip(s, true);
+        s.run(400);
+        flip(s, false);
+        TEST_ASSERT_TRUE(s.runUntil(Phase::Holding));
+        TEST_ASSERT_EQUAL(0, s.motor());
+    }
+}
+
+static void quick_flips_end_in_the_last_direction() {
+    for (int flips = 2; flips <= 7; ++flips) {
+        Sim s(true, 52000);
+        bootWithSwitchDown(s);
+        for (int i = 0; i < flips; ++i) {
+            flip(s, i % 2 == 0);
+            s.run(400);
+        }
+        TEST_ASSERT_TRUE(s.runUntil(Phase::Idle));
+        TEST_ASSERT_EQUAL(flips % 2 ? kTravel : 0, s.motor());
+        TEST_ASSERT_EQUAL(s.motor(), s.motion().position());
+    }
+}
+
+static void a_flip_only_stops_a_move_it_did_not_start() {
+    for (const char* command : {"OPEN", "CLOSE"}) for (bool down : {true, false}) {
+        Sim s(true, 52000);
+        s.up = !down;
+        s.down = down;
+        s.boot();
+        s.online();
+        s.command(kSet, command);
+        s.run(300);
+        const int arms = s.driver().arms;
+        flip(s, down);
+        TEST_ASSERT_TRUE(s.runUntil(Phase::Idle));
+        s.run(3000);
+        TEST_ASSERT_EQUAL(arms, s.driver().arms);
+    }
+}
+
+static void a_command_ends_the_time_for_turning() {
+    for (const char* command : {"STOP", "OPEN"}) {
+        Sim s(true, 52000);
+        bootWithSwitchDown(s);
+        flip(s, true);
+        s.run(300);
+        s.command(kSet, command);
+        flip(s, false);
+        TEST_ASSERT_TRUE(s.runUntil(Phase::Idle));
+        s.run(3000);
+        TEST_ASSERT_TRUE(s.motor() > 52000);
+        TEST_ASSERT_EQUAL(1, s.driver().arms);
+    }
+}
+
+static void a_short_tap_never_turns_the_blind() {
+    for (uint32_t length = 20; length <= 90; length += 5) {
+        Sim s(true, 52000);
+        s.boot();
+        s.online();
+        s.press(&Sim::up);
+        s.press(&Sim::down, length);
+        TEST_ASSERT_TRUE(s.runUntil(Phase::Idle));
+        s.run(3000);
+        TEST_ASSERT_EQUAL(1, s.driver().arms);
+        TEST_ASSERT_TRUE(s.motion().stopReason() == blinds::StopReason::Button);
+    }
+}
+
 static void a_held_button_does_not_disable_the_other() {
     for (bool Sim::*held : {&Sim::up, &Sim::down}) {
         bool Sim::*other = held == &Sim::up ? &Sim::down : &Sim::up;
@@ -425,6 +544,12 @@ int main() {
     RUN_TEST(wall_buttons_known);
     RUN_TEST(hammering_a_button_never_lets_the_blind_run_on);
     RUN_TEST(a_bouncing_contact_is_one_press);
+    RUN_TEST(a_two_position_switch_turns_the_blind_round);
+    RUN_TEST(a_two_position_switch_stops_a_longer_move);
+    RUN_TEST(quick_flips_end_in_the_last_direction);
+    RUN_TEST(a_flip_only_stops_a_move_it_did_not_start);
+    RUN_TEST(a_command_ends_the_time_for_turning);
+    RUN_TEST(a_short_tap_never_turns_the_blind);
     RUN_TEST(a_held_button_does_not_disable_the_other);
     RUN_TEST(a_short_tap_stops);
     RUN_TEST(a_button_stuck_from_boot_does_not_disable_the_other);

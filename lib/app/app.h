@@ -115,6 +115,7 @@ public:
         measurePause(now);
         const Press press = buttons_.poll(now, up, down, motion_.phase() == Phase::Moving);
         if (press == Press::Stop) motion_.stop(StopReason::Button);
+        else if (press == Press::TurnUp || press == Press::TurnDown) motion_.turn(press == Press::TurnUp ? 1 : -1, now);
         else if (press != Press::None) motion_.press(press == Press::Up ? 1 : -1, now);
         motion_.tick(now);
 

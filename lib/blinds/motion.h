@@ -11,6 +11,9 @@
 //   unknown OPEN, CLOSE and positions are refused, and the wall buttons move one correction step.
 // - Before the driver is switched on, the flash says "in motion". If that write fails, nothing moves.
 //
+// - A wall switch with two positions: for kTurnMs after a button started the blind, the other button
+//   does not only stop it but turns it round, see turn().
+//
 // Everything runs in loop(); the steps themselves are made by the timer interrupt.
 
 #include <stdint.h>
@@ -42,6 +45,7 @@ struct PositionPort {                                      // PositionStore
 };
 
 constexpr uint32_t kHoldMs = 2000;                         // the motor is held after a stop against drifting
+constexpr uint32_t kTurnMs = 1000;                         // as in 1.x (CHANGE_DIRRECTION_DELAY)
 constexpr int32_t kMaxPendingJog = 100000;
 
 class Motion {
@@ -61,12 +65,13 @@ public:
     }
 
     // False: refused, nothing will move because of this call.
-    bool open() { return goTo(settings_.maxPosition); }
-    bool close() { return goTo(0); }
-    bool goToPercent(int percent) { return goTo(stepsOf(percent, settings_.maxPosition)); }
+    bool open() { return command(settings_.maxPosition); }
+    bool close() { return command(0); }
+    bool goToPercent(int percent) { return command(stepsOf(percent, settings_.maxPosition)); }
 
     // Decelerates and forgets everything that was still to be done.
     void stop(StopReason why) {
+        if (why != StopReason::Button || now_ - pressedAt_ > kTurnMs) pressed_ = 0;
         hasTarget_ = false;
         pendingJog_ = 0;
         if (phase_ != Phase::Moving) return;
@@ -77,6 +82,7 @@ public:
     // Moves the blind by one correction step, direction +1 up, -1 down, without changing the
     // reported position. During a move it waits for the end; stop() cancels it.
     bool jog(int direction) {
+        pressed_ = 0;
         if (!enabled_ || planner_.stallStopping()) return false;
         const int32_t wanted = pendingJog_ + (direction > 0 ? settings_.correctStep : -settings_.correctStep);
         if (wanted > kMaxPendingJog || wanted < -kMaxPendingJog) return false;
@@ -108,7 +114,16 @@ public:
         if (!enabled_) return;
         if (phase_ == Phase::Moving) stop(StopReason::Button);
         else if (trust_ == Trust::Unknown) jog(direction);
-        else goTo(direction > 0 ? settings_.maxPosition : 0);
+        else go(direction);
+    }
+
+    // The button that has just stopped the blind is still held, direction as in press(). Turns the blind
+    // round if the other button had started it at most kTurnMs before the stop and nothing else came in
+    // between. The same button never does: hammering it must stop the blind.
+    void turn(int direction, uint32_t now) {
+        now_ = now;
+        if (pressed_ == 0 || (direction > 0) == (pressed_ > 0) || phase_ == Phase::Idle) return;
+        go(direction);
     }
 
     bool applySettings(const Settings& settings) {
@@ -171,6 +186,18 @@ public:
     }
 
 private:
+    bool command(int32_t target) {
+        pressed_ = 0;
+        return goTo(target);
+    }
+
+    // A button starts a move or turns it round
+    void go(int direction) {
+        const bool started = goTo(direction > 0 ? settings_.maxPosition : 0);
+        pressed_ = !started ? 0 : direction > 0 ? 1 : -1;
+        pressedAt_ = now_;
+    }
+
     bool goTo(int32_t target) {
         if (!enabled_ || trust_ != Trust::Known || planner_.stallStopping()) return false;
         hasTarget_ = true;
@@ -259,6 +286,8 @@ private:
     int32_t pendingJog_ = 0;
     uint32_t now_ = 0;
     uint32_t holdSince_ = 0;
+    uint32_t pressedAt_ = 0;
+    int8_t pressed_ = 0;                                   // the button that started the move, 0: none, or too late
     int8_t direction_ = 1;
     Phase phase_ = Phase::Idle;
     Trust trust_ = Trust::Unknown;
