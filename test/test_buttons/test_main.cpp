@@ -14,7 +14,7 @@ struct Rig {
     uint32_t now;
     bool moving = false;
     bool stopEnds = false;                             // the blind rests as soon as it is told to stop
-    int ups = 0, downs = 0, stops = 0;
+    int ups = 0, downs = 0, stops = 0, turns = 0;
 
     explicit Rig(uint32_t start = 1000) : now(start) {}
     void set(int i, bool level) {
@@ -29,6 +29,7 @@ struct Rig {
         ups += press == Press::Up;
         downs += press == Press::Down;
         stops += press == Press::Stop;
+        turns += press == Press::TurnUp || press == Press::TurnDown;
     }
     void run(uint32_t ms) {
         while (ms--) {
@@ -401,6 +402,22 @@ static void presses_at_rest_do_not_stop_a_later_move() {
     TEST_ASSERT_EQUAL(0, r.stops);
 }
 
+// A switch flipped during a long block of loop(): it stops the blind, it does not ask for the other way any more.
+static void an_old_flip_is_no_turn() {
+    for (uint32_t blocked : {200u, 450u, 700u, 2500u}) {
+        Rig r;
+        r.run(200);
+        r.moving = true;
+        r.run(500);
+        r.set(1, true);
+        r.now += blocked;
+        r.run(1000);
+        TEST_ASSERT_EQUAL(1, r.stops);
+        TEST_ASSERT_EQUAL(blocked < 600 ? 1 : 0, r.turns);
+        r.expect(0, 0);
+    }
+}
+
 static void across_rollover() {
     Rig r(0xFFFFFF00);
     r.run(200);
@@ -435,6 +452,7 @@ int main() {
     RUN_TEST(an_edge_after_the_clock_was_read_is_no_tap);
     RUN_TEST(the_push_that_started_it_does_not_stop_it);
     RUN_TEST(presses_at_rest_do_not_stop_a_later_move);
+    RUN_TEST(an_old_flip_is_no_turn);
     RUN_TEST(across_rollover);
     return UNITY_END();
 }

@@ -79,6 +79,12 @@ public:
         planner_.requestStop();
     }
 
+    // The wall switch stops the blind; now decides whether it may still turn it round, see turn().
+    void stopByButton(uint32_t now) {
+        now_ = now;
+        stop(StopReason::Button);
+    }
+
     // Moves the blind by one correction step, direction +1 up, -1 down, without changing the
     // reported position. During a move it waits for the end; stop() cancels it.
     bool jog(int direction) {
@@ -95,6 +101,7 @@ public:
     // The owner sees that the blind is fully closed.
     bool setClosed() {
         if (!enabled_ || phase_ == Phase::Moving) return false;
+        pressed_ = 0;
         position_ = 0;
         trust_ = Trust::Known;
         changed_ = true;
@@ -119,10 +126,10 @@ public:
 
     // The button that has just stopped the blind is still held, direction as in press(). Turns the blind
     // round if the other button had started it at most kTurnMs before the stop and nothing else came in
-    // between. The same button never does: hammering it must stop the blind.
+    // between. The same button never does: hammering it must stop the blind. Nor after the dead-man rule ended the move.
     void turn(int direction, uint32_t now) {
         now_ = now;
-        if (pressed_ == 0 || (direction > 0) == (pressed_ > 0) || phase_ == Phase::Idle) return;
+        if (pressed_ == 0 || (direction > 0) == (pressed_ > 0) || phase_ == Phase::Idle || planner_.stalled()) return;
         go(direction);
     }
 

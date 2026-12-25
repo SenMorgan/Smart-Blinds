@@ -342,6 +342,30 @@ static void a_command_ends_the_time_for_turning() {
     }
 }
 
+// loop() hangs while the motor runs, the switch is flipped meanwhile: nothing may start once it is back.
+static void a_flip_in_a_blocked_loop_never_turns_late() {
+    struct Case { uint32_t after, block, flipAt; };
+    for (const Case& c : {Case{300, 2500, 100}, Case{300, 2500, 2300}, Case{300, 700, 400}, Case{1000, 1000, 500}, Case{950, 200, 60}, Case{980, 240, 200}}) {
+        Sim s(true, 52000);
+        bootWithSwitchDown(s);
+        flip(s, true);
+        s.run(100 + c.after);                          // the start takes up to 100 ms
+        TEST_ASSERT_EQUAL(1, s.driver().arms);
+        s.stall(c.flipAt);
+        s.up = false;
+        s.edges();
+        s.stall(15);
+        s.down = true;
+        s.edges();
+        s.stall(c.block - c.flipAt - 15);
+        TEST_ASSERT_TRUE(s.runUntil(Phase::Idle));
+        s.run(3000);
+        TEST_ASSERT_EQUAL(1, s.driver().arms);
+        TEST_ASSERT_EQUAL(s.motor(), s.motion().position());
+        TEST_ASSERT_EQUAL(0, s.driver().faults);
+    }
+}
+
 static void a_short_tap_never_turns_the_blind() {
     for (uint32_t length = 20; length <= 90; length += 5) {
         Sim s(true, 52000);
@@ -549,6 +573,7 @@ int main() {
     RUN_TEST(quick_flips_end_in_the_last_direction);
     RUN_TEST(a_flip_only_stops_a_move_it_did_not_start);
     RUN_TEST(a_command_ends_the_time_for_turning);
+    RUN_TEST(a_flip_in_a_blocked_loop_never_turns_late);
     RUN_TEST(a_short_tap_never_turns_the_blind);
     RUN_TEST(a_held_button_does_not_disable_the_other);
     RUN_TEST(a_short_tap_stops);

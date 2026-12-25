@@ -180,7 +180,9 @@ private:
         }
         // Signed: the interrupt may be newer than now
         if (!in.level || !in.high || static_cast<int32_t>(now - in.riseAt) < static_cast<int32_t>(kTurnHoldMs)) return Press::None;
-        const Press press = turn_.direction > 0 ? Press::TurnUp : Press::TurnDown;
+        // Older: loop() was blocked meanwhile
+        const bool late = now - in.riseAt > kTurnHoldMs + kTurnWaitMs;
+        const Press press = late ? Press::None : turn_.direction > 0 ? Press::TurnUp : Press::TurnDown;
         turn_.direction = 0;
         return press;
     }

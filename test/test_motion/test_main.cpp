@@ -356,6 +356,26 @@ static void a_press_after_the_stop_starts_a_new_move() {
     TEST_ASSERT_EQUAL(0, r.driver.steps);
 }
 
+static void a_new_reference_ends_the_time_for_turning() {
+    Rig r(52000, Trust::Known);
+    r.motion.press(-1, r.now);
+    r.run(200);
+    r.motion.press(1, r.now);
+    while (r.motion.phase() == Phase::Moving) r.run(1);
+    TEST_ASSERT_TRUE(r.motion.setClosed());
+    r.motion.turn(1, r.now);
+    r.runToIdle();
+    TEST_ASSERT_EQUAL(1, r.driver.arms);
+    // Without it the turn is still possible here
+    Rig t(52000, Trust::Known);
+    t.motion.press(-1, t.now);
+    t.run(200);
+    t.motion.press(1, t.now);
+    while (t.motion.phase() == Phase::Moving) t.run(1);
+    t.motion.turn(1, t.now);
+    ASSERT_STATE(Opening, t);
+}
+
 static void buttons_unknown_jog() {
     Rig r(0, Trust::Unknown);
     r.motion.press(1, r.now);
@@ -444,6 +464,7 @@ int main() {
     RUN_TEST(a_press_starts_and_any_press_while_moving_stops);
     RUN_TEST(a_press_stops_a_move_from_home_assistant);
     RUN_TEST(a_press_after_the_stop_starts_a_new_move);
+    RUN_TEST(a_new_reference_ends_the_time_for_turning);
     RUN_TEST(buttons_unknown_jog);
     RUN_TEST(apply_settings);
     RUN_TEST(other_settings_above_the_travel);

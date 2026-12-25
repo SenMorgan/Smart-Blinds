@@ -50,11 +50,10 @@
 #define OTA_PASSWORD ""
 #endif
 
-// Decision: the network that 1.x stored in the SDK's flash area is the last WiFi candidate,
-// so a wrong build-time network leaves the device reachable for OTA. Set to 0 once the device has
-// settled on its final network
+// 1: the network that 1.x stored in the SDK's flash area is the last WiFi candidate, so a wrong
+// build-time network leaves the device reachable for OTA. For the first flash over 1.x only
 #ifndef BLINDS_WIFI_STORED_FALLBACK
-#define BLINDS_WIFI_STORED_FALLBACK 1
+#define BLINDS_WIFI_STORED_FALLBACK 0
 #endif
 
 #define TCP_TIMEOUT_MS      2000

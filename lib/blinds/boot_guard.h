@@ -17,7 +17,7 @@ inline bool beginBootGuard(hakit::SafeModeCounter& counter, hakit::Storage& rtc,
     uint32_t record;
     if (hakit::loadBlob(rtc, hakit::SafeModeCounter::kMagic, hakit::SafeModeCounter::kVersion, record) !=
         hakit::LoadResult::Ok) {
-        hakit::eraseStorage(rtc);
+        (void)hakit::eraseStorage(rtc);
     }
     return counter.begin(restartReason, now);
 }

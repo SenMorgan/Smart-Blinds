@@ -114,7 +114,7 @@ public:
         ports_.planner.kick();
         measurePause(now);
         const Press press = buttons_.poll(now, up, down, motion_.phase() == Phase::Moving);
-        if (press == Press::Stop) motion_.stop(StopReason::Button);
+        if (press == Press::Stop) motion_.stopByButton(now);
         else if (press == Press::TurnUp || press == Press::TurnDown) motion_.turn(press == Press::TurnUp ? 1 : -1, now);
         else if (press != Press::None) motion_.press(press == Press::Up ? 1 : -1, now);
         motion_.tick(now);
@@ -279,7 +279,7 @@ private:
         if (!filter_.isDue(values, now)) return;
         char buffer[200];
         hakit::JsonState state(buffer, sizeof buffer);
-        state.integer("rssi", rssi)
+        (void)state.integer("rssi", rssi)
             .str("restart_reason", restartReason_)
             .uinteger("uptime", uptime)
             .str("reference_needed", unknown ? "ON" : "OFF")
