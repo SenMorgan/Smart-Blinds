@@ -5,7 +5,7 @@ device_class: M
 slug: smart-blinds
 device_id: smart_blinds
 expire_after: 900
-device: {name: Smart Blinds, manufacturer: SenMorgan (DIY), model: D1 mini + A4988 + 28BYJ-48}
+device: {name: Smart Blinds, manufacturer: SenMorgan (DIY), model: ESP8266 + A4988 + 28BYJ-48}
 migrated_object_ids: {}
 removed: []
 entities:
