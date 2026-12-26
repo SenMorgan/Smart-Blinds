@@ -17,7 +17,7 @@ Assistant contract is a new major version.
   round (this serves a switch with two positions). The same button within a second stops it; in 1.x it kept the
   blind going.
 - While the blind moves, its position is published once a second, not at every percent.
-- Built on `ha-device-kit` 1.0.0 and PubSubClient3 3.3.2. AccelStepper and WiFiManager are gone.
+- Built on `HA-Device-Kit` 1.0.0 and PubSubClient3 3.3.2. AccelStepper and WiFiManager are gone.
 - A timer interrupt makes the steps, so the network cannot disturb the motor.
 - The start no longer waits for WiFi and no longer powers the motor ("beep").
 - Settings and position live in checksummed double flash slots; a movement costs two sector writes.

@@ -1,7 +1,7 @@
 # Smart Blinds
 
 Moves a roller blind with a stepper motor: two wall buttons, and a cover in Home Assistant over MQTT.
-Started in 2019; version 2 is built on [ha-device-kit](https://github.com/SenMorgan/ha-device-kit).
+Started in 2019; version 2 is built on [HA-Device-Kit](https://github.com/SenMorgan/HA-Device-Kit).
 
 ![](Smart-blinds.gif)
 
