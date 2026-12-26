@@ -4,7 +4,7 @@ Home Assistant accepts "None" on the state topic but not on the position topic."
 
 import logging
 
-COVER = "cover.smart_blinds_cover"
+COVER = "cover.smart_blinds"
 STATE = "smart-blinds/cover/state"
 POSITION = "smart-blinds/cover/position"
 

@@ -6,7 +6,7 @@ slug: smart-blinds
 device_id: smart_blinds
 expire_after: 900
 device: {name: Smart Blinds, manufacturer: SenMorgan (DIY), model: ESP8266 + A4988 + 28BYJ-48}
-migrated_object_ids: {}
+migrated_object_ids: {cover: smart_blinds}    # not migrated: the main entity is named like the device
 removed: []
 entities:
   sensor.smart_blinds_rssi: {key: rssi, device_class: signal_strength, unit: dBm, state_class: measurement, category: diagnostic, enabled: false}
@@ -69,7 +69,7 @@ controls:
     category: config
     friendly_name: Smart Blinds Set closed position
     commands: [{service: button.press, data: {}, expect_payload: PRESS}]
-  cover.smart_blinds_cover:
+  cover.smart_blinds:
     key: cover
     device_class: shade
     friendly_name: Smart Blinds

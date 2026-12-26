@@ -7,6 +7,8 @@
 
 #ifdef LEGACY_OID_COVER
 #define HA_OID_cover        , LEGACY_OID_COVER
+#else
+#define HA_OID_cover        , HAKIT_DEVICE_ID   // the main entity carries the name of the device: cover.smart_blinds
 #endif
 #ifdef LEGACY_OID_PREFIX
 #define HA_OID_correct_up   , LEGACY_OID_PREFIX "_correct_up"

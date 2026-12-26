@@ -88,7 +88,7 @@ reported position.
 
 | Entity | Topic | Values |
 |---|---|---|
-| `cover.smart_blinds_cover` | `smart-blinds/cover/state`, `…/cover/position` | `opening`, `closing`, `stopped`, `None` (unknown); 0-100, 100 = open, no message while unknown |
+| `cover.smart_blinds` | `smart-blinds/cover/state`, `…/cover/position` | `opening`, `closing`, `stopped`, `None` (unknown); 0-100, 100 = open, no message while unknown |
 | `number.…_correct_step` | `smart-blinds/correct_step/state` | 100-10000 steps |
 | `number.…_max_position` (Travel length) | `smart-blinds/max_position/state` | 1000-10000000 steps |
 | `number.…_max_speed` | `smart-blinds/max_speed/state` | 100-5000 steps/s |
