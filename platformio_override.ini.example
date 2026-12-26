@@ -19,12 +19,14 @@ build_flags =
     '-DWIFI_SSID="***"'
     '-DWIFI_PASSWORD="***"'
     '-DMQTT_HOST="***"'
-    -DMQTT_PORT=1883
+    '-DMQTT_PORT=1883'
     '-DMQTT_PASSWORD="***"'
 ; Optional: a second WiFi network, used when the first one is away.
 ;    '-DWIFI_SSID_2="***"'
 ;    '-DWIFI_PASSWORD_2="***"'
-; Optional: a second unit.
+; Optional: only for a second unit of the same device. Leave commented out for the first one.
+; The name must differ: it is the host name, the MQTT login and the start of every topic.
+; Any suffix will do (-2, -bedroom); with hyphens in the first line, underscores in the second.
 ;    '-DHAKIT_SLUG="smart-blinds-2"'
 ;    '-DHAKIT_DEVICE_ID="smart_blinds_2"'
 ;    '-DBLINDS_DEVICE_NAME="Smart Blinds 2"'
