@@ -3,7 +3,7 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Versions: semantic; a change of the Home
 Assistant contract is a new major version.
 
-## [2.0.0] - unreleased
+## [2.0.0] - 2026-12-26
 
 ### Added
 - Entities: *Reference needed*, *Last stop reason*, *Storage status*, *Restart reason*, the button *Set
@@ -40,6 +40,7 @@ Assistant contract is a new major version.
 - The `unique_id` of the cover changes to `smart_blinds_cover`. Remove the old device before the first
   start of 2.0.0: empty retained message on `homeassistant/device/smart_blinds/config`. `LEGACY_OID_COVER` and
   `LEGACY_OID_PREFIX` keep the entity ids; those of an unchanged 1.1.0 are `bedroom` and `bedroom_blinds`.
+  Without them the cover is `cover.smart_blinds` and the others are `<type>.smart_blinds_<key>`.
 - *Uptime* is the time of the last start and gets a new entity id. *RSSI* is disabled by default and
   never causes a message.
 - No access point, no web page and no reset by pressing Reset three times: WiFi, broker and
